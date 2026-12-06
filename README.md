@@ -6,7 +6,8 @@ Spyder is a Multi-Purpose tool  for **Grey Hack**.
 
 1. Clone this repository or download and extract the ZIP.
 2. Open the project in Greybel and configure the Grey Hack message hook with BPX.
-3. Build `system32/spyder.src`.
+3. Edit the .env file with whatever encryption key you want. Encryption isnt fully integrated yet but it will be. all of the AES command functions work. 
+4. Build `system32/spyder.src`.
 
 ## Command reference
 
