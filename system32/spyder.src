@@ -35,22 +35,6 @@ end if
 
 /* -
 
-    License Software Idea: 
-        host a repo 
-        inside of the repo have software name / versions and in their description add a ::: certificate ::: 
-        if the certificate is valid the license can be used, otherwise the license is invalid and the software will not run.
-
-        
-    Current-
-        hacking_kit not built yet: takes metaxploit, and crypto to local system : Needs to be done before jump. 
-        *** ssh creates a void session for the kernel. its invalid with no user and uuid         
-
-        !* Scan throws path and type errors on disk creations for object initalization on attempting to assum user from disk .
-
-    Create a BIOS file that loads and initalizes the KERNEL or loads one from the get custom object and skips unnecessary steps if already initialized.
-    Within the BIOS read the database and apply seetings. 
-    Ensure that the BIOS verifies the integrity of the kernel and its modules before proceeding with the boot process.
-
     Strange bug encountered with rshell:
         For some reason when trying to jump a session from an rshell it jumps to the router? 
     
