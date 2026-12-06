@@ -1,7 +1,7 @@
 // @ignore-file unresolved-reference
 // Current Dev Date: 2026-10-23
 #include "fatcs.src"
-_Version_ = "v0.1.2"
+_Version_ = "v0.2.0"
 _LOGO_ = "<size=20><#FF5555>──────<#FF4149>──────<#F52D3D>──────<#EB1933>──────<#D90D29>──────<#C90020>───\n"
 _LOGO_ += "<line-height=90%>"
 _LOGO_ += "<cspace=-1><#FF5555> ▄████▄ <#FF4149>█████▄ <#F52D3D>██  ██ <#EB1933>█████▄ <#D90D29>███████ <#C90020>█████▄<br>"
@@ -34,7 +34,6 @@ else
 end if
 
 /* -
-
     Strange bug encountered with rshell:
         For some reason when trying to jump a session from an rshell it jumps to the router? 
     

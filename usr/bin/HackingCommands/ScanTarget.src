@@ -4,7 +4,12 @@ ScanTargetCMD = {
     "alias": "scan",
     "description": "Scan a target for vulnerabilities",
     "short_desc": "Scan a target",
-    "usage": "scan",
+    "usage": "
+    scan [<lib_path>|<ip>] (-p <port>) (-e <extra>) (-n) (-s)
+    scan /lib/init.so -e 192.168.0.2
+    scan 1.2.3.4 -p 22 -n 
+    scan 3.4.5.2 -e 192.168.0.2 
+    ",
     "args":[
         //Kwarg.New("lib","path","l").Info("Local Library to scan"),
         //Kwarg.New("ip","ip","i").Info("IP address of the target").Default(""),
@@ -19,6 +24,7 @@ ScanTargetCMD = {
 
 ScanTargetCMD.select_exploit = function(x,args,scan_result,engine,overflow_result)
     if len(x) > 0 then 
+        header = "<b>Scan results for "+engine.CurrentTarget.meta_lib.name + " " + engine.CurrentTarget.meta_lib.version + "\n"
         title = "ID | ZONE | UNSECURE | TYPE | PERM\n"
         //Io.stdout(title.join(" | "))
         to_out = ""
@@ -32,7 +38,7 @@ ScanTargetCMD.select_exploit = function(x,args,scan_result,engine,overflow_resul
             choices[str(index)] = exploit
             index = index + 1
         end for
-        to_out = format_columns(to_out)
+        to_out =header + "\n" + format_columns(to_out)
         if args.no_select == false then 
             choice = Interface.choice_prompt(to_out + "\nSelect exploit index: ", choices)
             if choice == false then 
@@ -114,6 +120,7 @@ ScanTargetCMD.__run__ = function(system: System,args)
     if metalib isa Error then return metalib.trace("ScanRemoteTargetCMD") end if
     
     logger.debug("Scanning target", "ScanTargetCMD")
+    logger.info("Scanning "+engine.CurrentTarget.meta_lib.name + " "+engine.CurrentTarget.meta_lib.version + " on target " + target.ip + "@" + target.lan)
     scan_result=engine.ScanTarget(engine.CurrentTarget)
     if scan_result isa Error then return scan_result.trace("ScanRemoteTargetCMD") end if
     
@@ -125,7 +132,6 @@ ScanTargetCMD.__run__ = function(system: System,args)
     logger.debug("Getting exploit list", "ScanTargetCMD")
     x = engine.GetExploitList(overflow_result)
     if x isa Error then return x.trace("ScanRemoteTargetCMD") end if
-    
     Cloud.Scans.push{"scan_result": scan_result, "overflow_result": overflow_result, "target": target,"engine": engine}
     
     if args.no_select == false then return self.select_exploit(x,args,scan_result,engine,overflow_result) else return {"data":x, "output":"Scan Successful. Exploits Saved."}

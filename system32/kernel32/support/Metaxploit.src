@@ -37,7 +37,7 @@ Net.get_connected = function
     if not self.session.connection then return Error.New("NetError","No active session found.","get_conn")
     return get_num_conn_gateway(self.session.connection)
 end function
-Net.get_portforwards = function
+Net.get_port_forwards = function
     if not self.session.connection then return Error.New("NetError","No active session found.","get_portforwards")    
     return get_num_portforward(self.session.connection)
 end function
@@ -75,19 +75,21 @@ Net.get_lib = function
 end function
 Net.show_details = function
     if not self.session.connection then return Error.New("NetError","No active session found.","show_details")    
-    to_out = ""
+    to_out = "\n"
     to_out += "IP: " + self.session.connection_data.ip + "\n"
     to_out += "LAN: " + self.session.connection_data.lan + "\n"
     to_out += "Port: " + val(self.session.connection_data.port) + "\n"
     to_out += "Time: " + self.session.connection_data.time + "\n"
-    to_out += "Library: " + lib_name(self.dump["lib"]) + "v" + version(self.dump["lib"]) + "\n"
+    to_out += "Library: " + lib_name(self.dump["lib"]) + " v" + version(self.dump["lib"]) + "\n"
     to_out += "Type: " + typeof(self.dump["lib"]) + "\n"
     to_out += "Session Trace: "+self.metaxploit.ip+"@"+self.metaxploit.lan+"\n"
     to_out += "Users: " + self.get_users() + "\n"
-    to_out += "Active Users: " + self.get_active_users() + "\n"
+    to_out += "Active Users: " + self.active_users() + "\n"
     to_out += "Root Active: " + self.root_active() + "\n"
     to_out += "Port Fowards: " + self.get_port_forwards() + "\n"
     to_out += "Connected: "+ self.get_connected() + "\n"
+    to_out = to_out.replace("\n","\n<"+Kernel.Settings.OUTPUT.primary+">")
+    to_out = to_out.replace(":", ":<"+Kernel.Settings.OUTPUT.secondary+">")
     
     return to_out
 end function
@@ -107,6 +109,7 @@ NetsessionMaster.create_session = function(metaxploit: map,target: map, system: 
         ip = target.lan
         target.ip = system.ip
     end if
+    port = target.port or 0
 
     if target.lan == 0 or target.lan == null then 
         router = get_router(ip)
@@ -115,6 +118,7 @@ NetsessionMaster.create_session = function(metaxploit: map,target: map, system: 
             target.lan = ip
             target.ip = public_ip(router)
         end if
+        
         target.lan = Router.ResolveRemotePort(router, ip, port)
         logger.debug("Resolved target LAN: "+target.lan, "NetsessionMaster")
         if target.lan isa Error then target.lan = router.local_ip
