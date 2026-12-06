@@ -1,0 +1,3 @@
+logger.debug("loading database commands...", "DatabaseCommands")
+#include "SQLight.src"
+CommandLoader.ImportCommand(SqlLightCMD,"Database")

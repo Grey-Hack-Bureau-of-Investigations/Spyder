@@ -1,0 +1,161 @@
+DiskCMDS = {
+    "name":"disk_commands",
+    "description":"Commands for interacting with the disk.",
+    "short_desc":"Disk related commands.",
+    "usage":"disk <command> [args]",
+    "alias":"disk",
+    "args":[
+        Kwarg.New("list","bool","l").Description("List the contents of the disk.").Default(false),
+        Kwarg.New("update","bool","u").Description("Update the disk contents.").Default(false),
+        Kwarg.New("info","bool","i").Description("Display information about the disk.").Default(false),
+        Kwarg.New("intresting","bool","I").Description("See files labeled as interesting.").Default(false),
+        Kwarg.New("full","bool","f").Description("Display the full contents of the disk.").Default(false),
+        Kwarg.New("search","string","s").Description("Search for files on the disk.").Default(""),
+        Kwarg.New("passwords","bool","p").Description("Display passwords on the disk.").Default(false),
+        Kwarg.New("writeable","bool","w").Description("Display writeable folders on the disk.").Default(false),
+        Kwarg.New("folders","bool","F").Description("Display all folders on the disk.").Default(false),
+        Kwarg.New("binarys","bool","b").Description("Display binary files on the disk.").Default(false),
+        Kwarg.New("libs","bool","l").Description("Display library files on the disk.").Default(false),
+        //Kwarg.New("auto_crack","bool","a").Description("Automatically attempt to crack passwords on the disk.").Default(false)
+    ]
+}
+
+DiskCMDS.__helper__ = {}
+DiskCMDS.__helper__.list = function(kernel)
+    return {"output": kernel.disk.print_tree("/",true), "data": kernel.disk._indexes}
+end function
+
+DiskCMDS.__helper__.update = function(kernel)
+    e = kernel.disk.update()
+    if e isa Error then 
+        return e.trace("DiskCMDS.__helper__.update")
+    end if
+    
+    return {"output": "Disk updated.", "data":kernel, "update": kernel}
+end function
+
+DiskCMDS.__helper__.info = function(kernel)
+    passwords = "\n"
+    
+    for set in kernel.disk.passwords
+        passwords += "<b><"+Settings.OUTPUT.primary + ">" + set.key + "</b>: <" + Settings.OUTPUT.secondary + ">"+set.value+"\n"
+    end for
+
+    details = {
+        "Disk Bytes": kernel.disk.size,
+        "Disk Size": NumToSize(val(kernel.disk.size)),
+        "Total Files": len(kernel.disk.all_files),
+        "Total Folders": len(kernel.disk.all_folders),
+        "Total Writeable Folders": len(kernel.disk.writeable_folders),
+        "Disk Users": kernel.disk.users.indexes.join(", "),
+        "User": kernel.disk.fast_assume(),
+        "Passwords": passwords
+    }
+    po = ""
+    for r in details
+        po += "<b><"+Settings.OUTPUT.primary + ">" + r.key + ": <" + Settings.OUTPUT.secondary + ">" + str(@r.value) + "\n"
+    end for
+    return {"output": po,"data": details}
+end function
+DiskCMDS.__helper__.intresting = function(kernel)
+    files = kernel.disk.intresting_files
+    po = ""
+    for f in files
+        po += "<b><"+Settings.OUTPUT.primary + ">" + f + "\n"
+    end for
+    return {"output": po, "data": files}
+end function
+DiskCMDS.__helper__.full = function(kernel)
+    out = "Disk Information:\n"
+    out = out +"<"+Settings.OUTPUT.header + ">Passwords: \n"
+    for acc in kernel.disk.passwords 
+        out = out + "<"+Settings.OUTPUT.primary + ">" + "    " + acc.key + ": <"+Settings.OUTPUT.secondary + ">" + acc.value + "\n"
+    end for
+    out = out + "\n<b><"+Settings.OUTPUT.header + ">Writeable Folders: \n"
+
+    for file in kernel.disk.writeable_folders
+        out = out + "<"+Settings.OUTPUT.secondary + ">" + "    " + file.path +" "+file.permissions+"\n"
+    end for
+
+    out = out + "\n<b><"+Settings.OUTPUT.header + ">Binary Files: \n"
+
+    for file in kernel.disk.all_binaries
+        out = out + "<"+Settings.OUTPUT.secondary + ">" + "    " + file.path +" "+file.permissions+"\n"
+    end for
+    out = out + "\n<b><"+Settings.OUTPUT.header + ">Library Files: \n    <"+Settings.OUTPUT.secondary + ">" + kernel.disk.possible_libs.join("\n    <"+Settings.OUTPUT.secondary + ">")
+    return {"output": "you would like to see that wouldnt you... jk\n" + out, "data": kernel.disk}
+end function
+DiskCMDS.__helper__.search = function(kernel,args)
+    search_term = args["search"]
+
+    search_text = kernel.disk._indexes.indexes.join(char(10))
+
+    results = matches(search_text, search_term)
+    po = ""
+    logger.debug("Found " + str(len(results.indexes)) + " matches for search term: " + search_term, "DiskCMDS")
+    for f in results.indexes
+        start = search_text.indexOfBefore(char(10), f)
+        stop = search_text.indexOfAfter(char(10), f)
+        if stop == -1 then stop = len(search_text)-1
+        po += "<b><"+Settings.OUTPUT.secondary + ">" + search_text[start+1:stop] + "\n"
+    end for
+    return {"output": po, "data": results}
+end function
+
+
+
+DiskCMDS.__run__ = function(kernel,args)
+    if args.list then 
+        return DiskCMDS.__helper__.list(kernel)
+    end if
+    if args.update then 
+        d = DiskCMDS.__helper__.update(kernel)
+        return d
+    end if
+    if args.info then 
+        return DiskCMDS.__helper__.info(kernel)
+    end if
+    if args.intresting then 
+        return DiskCMDS.__helper__.intresting(kernel)
+    end if
+    if args.full then 
+        return DiskCMDS.__helper__.full(kernel)
+    end if
+    if args.search then 
+        return DiskCMDS.__helper__.search(kernel, args)
+    end if
+    if args.passwords then 
+        return {"output": "Passwords: \n    " + "<"+Settings.OUTPUT.secondary + ">" + Utilities.pretty_print(kernel.disk.passwords), "data": kernel.disk.passwords}
+    end if
+    if args.writeable then 
+        out = ""
+        for folder in kernel.disk.writeable_folders
+            out = out + "    <"+Settings.OUTPUT.secondary + ">" + folder.path + "\n"
+        end for
+        return {"output": "Writeable Folders: \n" + out, "data": kernel.disk.writeable_folders}
+    end if
+    if args.folders then 
+        out = ""
+        for folder in kernel.disk.all_folders
+            out = out + "    <"+Settings.OUTPUT.secondary + ">" + folder.path + "\n"
+        end for
+        return {"output": "All Folders: \n" + out, "data": kernel.disk.all_folders}
+    end if
+    if args.binarys then 
+        out = ""
+        for file in kernel.disk.all_binaries
+            out = out + "    <"+Settings.OUTPUT.secondary + ">" + file.path + "\n"
+        end for
+        return {"output": "Binary Files: \n" + out, "data": kernel.disk.all_binaries}
+    end if
+    if args.libs then 
+        out = ""
+        for file in kernel.disk.libs
+            out = out + "    <"+Settings.OUTPUT.secondary + ">" + file + "\n"
+        end for
+        return {"output": "Library Files: \n" + out, "data": kernel.disk.libs}
+    end if
+
+
+    return {"output": "<"+Settings.LOGGER.warn+"><b>You kinda need to give a parameter for this one...", "data": []}
+end function

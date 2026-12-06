@@ -1,0 +1,61 @@
+MoveCMD = {
+    "name":"move",
+    "description":"Moves a file from one location to another.",
+    "usage":"move <source> <destination>",
+    "short_desc":"Moves a file.",
+    "alias":"mv",
+    "requirements":{"object":"file"},   
+    "args":[
+        Arg.New("file","path","f").Description("The source file that needs to be moved.").Required,
+        Arg.New("destination","path","d").Description("The destination path where the file should be moved.").Required,
+        Arg.New("new_name","string","n").Description("The new name for the file being moved."),
+    ]
+}
+
+MoveCMD.__run__ = function(session,args)
+    source = args.file
+    destination = args.destination
+    new_name = args.new_name
+
+    source = session.disk.grab_file(source)
+
+    if source isa Error then 
+        logger.error("failed to get source file")
+        return source.trace("MoveCMD")
+    end if
+
+    dest = session.disk.grab_file(destination)
+    if dest == "" then
+        return Error.New("InvalidArgument","Destination path cannot be empty.","MoveCMD")
+    end if
+
+    if dest isa Error then 
+        tmp = session.disk.grab_file(parent_path(destination))
+        if tmp isa Error then
+            logger.error("failed to resolve destination path")
+            return tmp.trace("MoveCMD")
+        else 
+            dest = tmp.path
+            new_name = child_name(destination)
+        end if
+    else 
+        dest = dest.path
+    end if 
+
+    if new_name == "" then
+        new_name = source.name
+    end if
+
+    if not new_name.is_valid_name then
+        return Error.New("InvalidArgument","'<u>"+new_name+ "</u>' is not a valid file name.","MoveCMD")
+    end if
+
+    error = source.move(dest,new_name)
+    session.disk.update()
+    logger.debug(error, "MoveCMD")
+    if error isa Error then
+        return error.trace("MoveCMD")
+    end if
+    if dest == "/" then new_dest = dest + new_name else new_dest = dest+"/"+new_name
+    return {"output": source.path + " moved to "+new_dest, "data":new_dest}
+end function 

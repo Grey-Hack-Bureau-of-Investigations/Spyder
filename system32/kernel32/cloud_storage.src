@@ -1,0 +1,136 @@
+// Cloud Storage System
+// Mainly for gco
+
+Cloud = {}
+Cloud.Targets = {}
+Cloud.NetSessions = {}
+Cloud.Systems = {}// Unused.
+Cloud.Sessions = {}
+
+Cloud.Exploits = {}
+                // IP:
+                    //LAN: []
+                
+Cloud.Scans = []
+Cloud.Objects = {}
+Cloud.Settings = {}
+Cloud.Kernel = null
+Cloud.ActiveSession = false // not used?
+Cloud.ActiveSystem = false 
+Cloud.Libraries = {
+    "aptclient":[],
+    "blockchain":[],
+    "crypto":[],
+    "metaxploit":[]
+    //aptClient or blockchain or crypto or metaxploit or smartAppliance or trafficNet o
+}
+Cloud.Services = {
+    "http":[],
+    "ftp":[],
+    "smtp":[],
+    "ssh":[],
+    "repository":[],
+    "rshell":[]
+}
+
+// stores instance of loaded metaxploitLib libraries from sessions so we can try to use them if needed
+Cloud.MetaXploitLibs = {}
+
+
+Cloud.ENV = {}
+Cloud.__index = function;return len(Cloud.Sessions);end function
+Cloud.NormalizeType = function(type)
+    if type == "Computer" then return "computer"
+    if type == "Shell" then return "shell"
+    if type == "Disk" then return "disk"
+    return type
+end function
+
+Cloud.EnsureObjectPath = function(ip, lan, type)
+    if not ip or not lan then return Error.New("InvalidArgument","IP and LAN are required","Cloud.EnsureObjectPath")
+    if not type then return Error.New("InvalidArgument","Object type is required","Cloud.EnsureObjectPath")
+    type = Cloud.NormalizeType(type)
+    if not Cloud.Objects.hasIndex(ip) then Cloud.Objects[ip] = {}
+    if not Cloud.Objects[ip].hasIndex(lan) then Cloud.Objects[ip][lan] = {}
+    if not Cloud.Objects[ip][lan].hasIndex(type) then Cloud.Objects[ip][lan][type] = {}
+    return Cloud.Objects[ip][lan][type]
+end function
+
+Cloud.ObjectExists = function(ip, lan, type, user)
+    if not ip or not lan or not type or not user then return false
+    type = Cloud.NormalizeType(type)
+    if not Cloud.Objects.hasIndex(ip) then return false
+    if not Cloud.Objects[ip].hasIndex(lan) then return false
+    if not Cloud.Objects[ip][lan].hasIndex(type) then return false
+    if not Cloud.Objects[ip][lan][type].hasIndex(user) then return false
+    return true
+end function
+
+Cloud.GetObject = function(ip, lan, type, user)
+    if not Cloud.ObjectExists(ip,lan,type,user) then return null
+    type = Cloud.NormalizeType(type)
+    return Cloud.Objects[ip][lan][type][user]
+end function
+
+Cloud.StoreObject = function(ip, lan, type, user, obj)
+    if not user then return Error.New("InvalidArgument","User is required","Cloud.StoreObject")
+    slot = Cloud.EnsureObjectPath(ip,lan,type)
+    if slot isa Error then return slot
+    slot[user] = obj
+    return Success.New("Object stored successfully")
+end function
+
+Cloud.NewInstance = function(obj)
+    if not obj then return Error.New("InvalidArgument","Object cannot be null","Cloud.NewInstance")
+    if obj.hasIndex("obj") then obj = obj.obj
+    t = typeof(obj)
+    if t == "computer" then return Computer.New(obj)
+    if t == "shell" then return Shell.New(obj)
+    return Error.New("InvalidArgument","Supported object types are computer and shell","Cloud.NewInstance")
+end function
+
+// These are not for Sessions use
+Cloud.Shells={}
+Cloud.RegisterShell= function(shell)
+    if not shell then return Error.New("InvalidArgument","Shell cannot be null","Cloud.RegisterShell") 
+    if typeof(shell) != "shell" then return Error.New("InvalidArgument","Expected a shell object","Cloud.RegisterShell") 
+    ip = shell.host_computer.public_ip
+    lan = shell.host_computer.local_ip
+    disk = Disk.New(shell)
+    if disk isa Error then user = "guest" else user = disk.user
+
+    if Cloud.ObjectExists(ip,lan,"shell",user) then
+        return Error.New("ShellExists","A shell for this computer already exists in the cloud","Cloud.RegisterShell")
+    end if
+    Cloud.StoreObject(ip,lan,"shell",user,null)
+
+end function
+Cloud.Computers ={}
+Cloud.RegisterComputer = function(computer)
+    if not computer then return Error.New("InvalidArgument","Computer cannot be null","Cloud.RegisterComputer") 
+    if typeof(computer) != "computer" then return Error.New("InvalidArgument","Expected a computer object","Cloud.RegisterComputer") 
+    ip = computer.public_ip
+    lan = computer.local_ip
+    disk = Disk.New(computer)
+    if disk isa Error then user = "guest" else user = disk.user
+
+    if Cloud.ObjectExists(ip,lan,"computer",user) then return Success.New("Computer already registered")
+    Cloud.StoreObject(ip,lan,"computer",user,computer)
+
+    return Success.New("Computer registered successfully")
+end function
+Cloud.Disks = {}
+Cloud.RegisterDisk = function(disk)
+    if not disk then return Error.New("InvalidArgument","Disk cannot be null","Cloud.RegisterDisk") 
+    if typeof(disk) != "disk" then return Error.New("InvalidArgument","Expected a disk object","Cloud.RegisterDisk") 
+    
+    if not Cloud.Disks.hasIndex(disk.id) then 
+        Cloud.Disks[disk.id] = disk
+    else 
+        return Error.New("DiskExists","A disk with this ID already exists in the cloud","Cloud.RegisterDisk")
+    end if
+
+    return Success.New("Disk registered successfully")
+end function
+
+globals["Cloud"] = Cloud

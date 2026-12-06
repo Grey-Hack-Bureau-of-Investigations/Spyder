@@ -1,0 +1,85 @@
+GrepCMD = {
+    "name": "globalregex",
+    "alias": "grep",
+    "description": "Search for a specified pattern in the output of a command or in a file.",
+    "usage": "grep [options] <pattern> [file]",
+    "requirements": ["text"],
+    "short_desc": "Search for a pattern in command output or a file.",
+    "class": "Utility",
+    "args": [
+        Kwarg.New("ignore_case","bool","i").Description("Perform a case-insensitive search.").Default(false),
+        Kwarg.New("whole_word","bool","w").Description("Match only whole words.").Default(false),
+        Kwarg.New("invert_match","bool","v").Description("Invert the match to select non-matching lines.").Default(false),
+        Kwarg.New("piped","bool","PIPED").Description("Indicates if the input is piped from another command.").Default(false),
+        Kwarg.New("count","bool","c").Description("Only output the count of matching lines.").Default(false),
+        //Kwarg.New("filenames","bool","l").Description("Print the file name for each match.").Default(false),
+        Kwarg.New("line_numbers","bool","n").Description("Prefix each matching line with its line number in the file.").Default(false),
+
+        Arg.New("pattern","string","p").Description("The regex pattern to search for.").Required(true),
+        Arg.New("file","path","f").Description("The path of  a text file to search through.").Default(null),
+    ]
+}
+
+GrepCMD.ValidOptions = {
+    "ignore_case": "i",
+    "multiline": "m",
+    "singleline": "s",
+    "explicit_capture": "n",
+    "ignore_pattern_whitespace": "x"
+}
+
+GrepCMD.__helper__ = function(data,patern)
+
+end function
+
+
+
+GrepCMD.__run__ = function(session,args)
+    input_text = ""
+    if args.piped then 
+        if not Kernel.CommandPiping.output then 
+            return Error.New("NoPipedInput","The --piped flag was set but no piped input was found in the session.","GrepCMD")
+        end if
+        
+        input_text = Kernel.CommandPiping.output
+        input_data = Kernel.CommandPiping.data
+        // Clear the piped data after consuming it
+        Kernel.CommandPiping = {"output":false,"error":false,"data":false}
+
+    else if args.file != "" then 
+        file_obj = session.disk.grab_file(args.file)
+        if file_obj isa Error then return file_obj.trace("GrepCMD")
+        input_text = file_obj.get_content()
+        input_data = file_obj.get_content()
+    else 
+        return Error.New("NoInput","No input provided. Please provide a file or use piped input with the --piped flag.","GrepCMD")
+    end if
+
+    input_lines = input_text.to_lines
+    
+    logger.debug("grep: input lines: " + len(input_lines), "GrepCMD")
+    idx = -1
+    print_data = []
+    print_out=""
+    opts = "none"
+    if args.ignore_case then opts = "i" 
+ 
+    while len(input_lines) > 0
+        line = input_lines.pull()
+        idx = idx + 1
+        if line.trim == "" then continue
+        match = is_match(line,args.pattern,opts) 
+        if match or (not match and args.invert_match) then
+            if args.line_numbers then print_out = print_out + "["+idx+"] " 
+            print_out = print_out + line + char(10)
+            print_data.push(line)
+        end if
+    end while
+
+    if args.count then 
+        print_out = print_data.len
+    end if
+    return {"output":print_out,"data":print_data}
+
+    // Perform regex search on input_text using args.pattern and other flags, then format output based on flags like --count, --filenames, etc.
+end function

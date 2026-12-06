@@ -1,0 +1,18 @@
+// @ignore-file unresolved-reference
+LoadLibrariesCMD = {"name":"loadlibrarys",
+    "alias":"loadlibs",
+    "category":"system",
+    "short_desc":"Load libraries into the current session",
+    "usage":"loadlibrarys <library>",
+    "description":"Load libraries into the current session from the session current metaxploit library",
+    "requires":{"ClassValue":2},
+    "args":[]
+}
+LoadLibrariesCMD.__run__ = function(session,args)
+    if not session.hasIndex("Libraries") then return Error.New("AttributeError","Current session does not have Libraries attribute","LoadLibrarys")
+    if not session.Libraries.metaxploit then return Error.New("AttributeError","Current session does not have metaxploit library loaded","LoadLibrarys")
+    if not session isa System then return Error.New("TypeError","Current session is not a System instance","LoadLibrarys")
+    error = session.ReloadLibs
+    if error isa Error then return error.trace("LoadLibrarys")
+    return {"output":"Library loaded successfully.", "data":session, "update":true}
+end function

@@ -1,0 +1,51 @@
+ConcatenateCMD = {
+    "name": "concatenate",
+    "description": "Concatenates up to 5 files into one file.",
+    "short_desc": "Read file contents",
+    "alias": "cat",
+    "usage": "concatenate <file1> <file2> ... <output_file>",
+    "class": "FileCommands",
+    "args":[
+        Arg.New("file1","path","f").Description("The first file to concatenate.").Required,
+        Arg.New("file2","path","g").Description("The second file to concatenate."),
+        Arg.New("file3","path","h").Description("The third file to concatenate."),
+        Arg.New("file4","path","j").Description("The fourth file to concatenate."),
+        Arg.New("file5","path","k").Description("The fifth file to concatenate."),
+        Kwarg.New("session","string","s").Description("The session in which to perform the concatenation."),
+        Kwarg.New("output_file","path","o").Description("The output file where the concatenated content will be saved.").Default("")
+    ]
+}
+ConcatenateCMD.__run__ = function(session,args)
+    to_out = []
+    for x in args
+        if is_match(x.key,"file") then
+            fp = x.value
+            logger.debug("reading file: " + fp, "ConcatenateCMD")
+            if fp == "" then continue
+            fo = session.disk.grab_file(fp)
+            if fo isa Error then return fo.trace("CATcmd")
+            if fo.is_folder or fo.is_binary then 
+                return Error.New("InvalidFile","Cannot concatenate folder or binary file: " + fp,"CATcmd")
+            end if
+            to_out.push(fo.get_content)
+        end if
+    end for
+    if len(to_out) > 1 then 
+        to_out = to_out.join(char(10))
+    else 
+        to_out = to_out[0]
+    end if
+    logger.debug("Concatenated content: \n" + to_out, "ConcatenateCMD")
+
+    if args.output_file != "" then 
+        fo = session.disk.grab_file(args.output_file)
+        if fo isa Error then 
+            fo = session.Computer.touch(parent_path(args.output_file),child_name(args.output_file))
+            if fo isa Error then return fo.trace("CATcmd") 
+        end if 
+        fo.set_content(to_out)
+    end if
+
+    return {"output":to_out,"data":to_out}
+
+end function

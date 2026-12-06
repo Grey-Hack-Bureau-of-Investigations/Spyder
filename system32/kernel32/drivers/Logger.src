@@ -1,0 +1,158 @@
+
+logger = {}
+    logger.stout = true 
+    logger.sterr = true 
+    logger.stdbg = 0//true  
+    logger.to_file = false
+    logger.stcmd = true 
+    logger.shell = null
+    logger.pc = null
+    logger._init = false
+    logger.log_buffer = []
+    logger.init = function
+        shell = get_shell
+        self.shell = shell
+        self.pc = host_computer(shell)
+        self._init = true
+        self.debug("Logger initialized successfully.", "Logger")
+        return self
+    end function
+
+    if params.len > 0 and (params[0] == "debug" or params[0] == "db") then 
+        logger.stout = true 
+        logger.sterr = true 
+        logger.stdbg = true 
+    end if 
+
+    logger.log = function(x)
+        if not self._init then self.init
+        self.log_buffer.push(x)
+        if not self.to_file then return
+        if not self.pc.File("/sys/.logs") then 
+            self.pc.touch("/sys",".logs")
+        end if
+        file = self.pc.File("/sys/.logs")
+        if file == null then 
+            self.to_file=false
+            print "<b><color=red>[!]~# Failed to access log file, disabling file logging."
+            return
+        end if
+        r = file.get_content 
+        if len(r) > 150000 then 
+            r = r.split(char(10))[1000:] .join(char(10))
+            file.set_content(r)
+            self.out("<#f00>[!!!] Log file exceeded 150k trimming last 1000 logs, please review /sys/.logs for full log history and remove unnecessary logs.")
+        end if
+        file.set_content(file.get_content + x + char(10))
+    end function
+
+
+    logger.reset_log = function
+        if not self._init then self.init
+        if not self.pc.File("/sys/.logs") then 
+            self.pc.touch("/sys",".logs")
+        end if
+        file = self.pc.File("/sys/.logs")
+        if file == null then return
+        file.set_content("")
+    end function
+
+    logger.out = function(x)
+        if not self._init then self.init
+        if x isa Error then x = x.msg 
+        print x
+    end function
+    current_grey = @Grey_Time
+    logger.error = function(x)
+        if not self._init then self.init
+        if x isa Error then
+            if self.stdbg then 
+                x = "<b><"+Settings.LOGGER.error+">[x]~# <"+Settings.LOGGER.errortype+">"+x.type + " <"+Settings.LOGGER.error+">"+ x.msg + "\n<sub><"+Settings.LOGGER.error+">"+x.source
+            else 
+                x = "<"+Settings.LOGGER.error+">[x] "+ x.msg
+            end if
+        end if
+        if self.sterr then self.out(x) 
+        self.log("["+ len(logger.log_buffer) +"]# [ERR]"+ x)
+        return 0 
+    end function
+    logger.critical = function(x)
+        if not self._init then self.init
+        if x isa Error then x = "<b><"+Settings.LOGGER.errortype+">"+x.type + " <"+Settings.LOGGER.critical+">"+ x.msg + "\n<sub><"+Settings.LOGGER.critical+">"+x.source
+        self.out("<b><"+Settings.LOGGER.critical+">[!]~# "+ x)
+        self.log("["+ len(logger.log_buffer) +"]# [CRIT]"+ x)
+        return 0 
+    end function
+    logger.info = function(x)
+        if not self._init then self.init
+        if x isa Error or x isa Success then x = x.msg
+        if self.stout then self.out("<b><"+Settings.LOGGER.info+">[i] "+ x)  
+        self.log("["+ len(logger.log_buffer) +"]# [INFO]"+ x)
+        return 1
+    end function
+    logger.warn = function(x)
+        if x isa Error then x = "<b><"+Settings.LOGGER.errortype+">"+x.type + " <"+Settings.LOGGER.warn+">"+ x.msg + "\n<sub><"+Settings.LOGGER.warn+">"+x.source
+        if self.sterr or self.stout then self.out("<b><"+Settings.LOGGER.warn+">[w] "+ x)
+        self.log("["+ len(logger.log_buffer) +"]# [WARN]"+ x)    
+        return 0
+    end function
+
+    logger.emergency = function(x,src=null)
+        if not self._init then self.init
+        if x isa Error then x = "<b><"+Settings.LOGGER.errortype+">"+x.type + " <"+Settings.LOGGER.emergency+">"+ x.msg + "\n<sub><"+Settings.LOGGER.emergency+">"+x.source
+        self.out("<b><"+Settings.LOGGER.emergency+">[!!!]~# "+ x)
+        self.log("[EMERG]~"+ current_date +" "+ (src != null ? "(" + src + ") " : "") + x)
+        return 0
+    end function
+
+    logger.debug = function(x,src=null)
+        dbg = "<i><"+Settings.LOGGER.debug+">"
+        pmr = "<#684044>"
+        if x isa string then 
+            x = x.replace(char(10), char(10)+"<i>"+dbg)
+            x = x.replace("\n", "\n<i>"+dbg )
+            x = x.replace(char(13), char(13)+"<i>"+dbg)
+        end if 
+        if src != null then 
+            x = pmr + "[〰] (" + src + ")<i> "+dbg + x 
+        else 
+            x = dbg +"[〰] <i>" + x
+        end if
+        if self.stdbg then self.out(x) 
+         self.log("["+ len(logger.log_buffer) +"]# [DBG]"+ dbg + x)
+        return 0
+    end function
+
+    logger.output = function(x)
+        if self.stcmd then self.out(x)
+    end function
+
+    logger.StreamOut = function
+        self.stout = not self.stout
+    end function
+    logger.StreamErr = function
+        self.sterr = not self.sterr
+    end function
+    logger.StreamDebug = function
+        self.stdbg = not self.stdbg
+    end function
+    logger.StreamCommand = function
+        self.stcmd = not self.stcmd
+    end function
+    logger.FileLogging = function
+        self.to_file = not self.to_file
+    end function
+
+    logger.debug_mode = function
+        self.stdbg = true
+        self.stout = true
+        self.sterr = true
+        return self 
+    end function
+    
+    logger.normal_mode = function
+        self.stdbg = false
+        self.stout = true
+        self.sterr = true
+        return self
+    end function

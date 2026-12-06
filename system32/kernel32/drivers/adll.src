@@ -1,0 +1,9 @@
+//automatic build file
+#include "Logger.src"
+#include "InputOutput.src"
+#include "File.src" 
+#include "Computer.src"
+#include "Shell.src"
+#include "Disk.src"
+#include "DatabaseV2.src"
+

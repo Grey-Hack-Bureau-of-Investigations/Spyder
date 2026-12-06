@@ -1,0 +1,145 @@
+Random = {}
+    Random.MaxValue = 2147483647
+    Random.MinValue = -2147483648
+    Random._seedArray = [0]*56
+    Random._inext = 0
+    Random._inextp = 0
+    Random._init = false 
+    Random._shuffled = false 
+    Random.shuffled_chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    Random.seed = null
+Random.init = function(seed)
+        if not seed then seed = round((rnd*(self.MaxValue-self.MinValue))+self.MinValue)
+        self.seed = seed
+        self._init = true
+        num = 0
+        num2 = abs(seed)
+        if seed == self.MinValue then num2 = self.MaxValue
+        num3 = 161803398 - num2
+        self._seedArray[55] = num3
+        num4 = 1
+        i = 1
+        while i < 55
+            num = num + 21
+            if num >= 55 then num = num - 55
+            self._seedArray[num] = num4
+            num4 = num3 - num4
+            if num4 < 0 then num4 = num4 + self.MaxValue
+            num3 = self._seedArray[num]
+            i = i + 1
+        end while
+        j = 1
+        while j < 5
+            k = 1
+            while k < 56
+                num5 = k + 30
+                if num5 >= 55 then num5 = num5 - 55
+                self._seedArray[k] = self._seedArray[k] - self._seedArray[1 + num5]
+                if self._seedArray[k] < self.MinValue then self._seedArray[k] = self._seedArray[k] - 2 * self.MinValue
+                if self._seedArray[k] > self.MaxValue then self._seedArray[k] = self._seedArray[k] - 2 * self.MaxValue - 2
+                if self._seedArray[k] < 0 then self._seedArray[k] = self._seedArray[k] + self.MaxValue
+                k = k + 1
+            end while
+            j = j + 1
+        end while
+        self._inext = 0
+        self._inextp = 21
+        seed = 1 
+        return self
+        end function
+Random.Next = function(max=2147483647, min = null)
+        if not min then
+            if max < 0 then exit("Error: Max must be greater than zero.")
+            return self.sample * max
+        end if
+        if min > max then 
+            t = max 
+            min = max 
+            max = t 
+        end if 
+        num = max - min
+        if num <= self.MaxValue then return self.sample * num + min
+        return self.getlongsample * num + min
+        end function
+Random.NextDouble = function()
+        return self.sample
+    end function
+Random.sample = function
+    return self.intsample * 4.656612875245797E-10
+    end function
+Random.intsample = function
+    num = self._inext
+    num2 = self._inextp
+    num = num + 1
+    if num >= 56 then num = 1
+    num2 = num2 + 1
+    if num2 >= 56 then num2 = 1
+    num3 = self._seedArray[num] - self._seedArray[num2]
+    if num3 == self.MaxValue then num3 = num3 - 1
+    if num3 < 0 then num3 = num3 + self.MaxValue
+    self._seedArray[num] = num3
+    self._inext = num
+    self._inextp = num2
+    return num3
+    end function
+Random.getlongsample = function
+    num = self.intsample
+    if self.intsample % 2 == 0 then num = -num
+    num2 = num
+    num2 = num2 + 2147483646.0
+    return num2 / 4294967293.0
+    end function
+Random.hex64id = function(persistant_key)
+    if persistant_key == null then persistant_key = System.firmware_serial
+    key = md5(str(persistant_key))+str(persistant_key)
+    key_map = []
+    for letter in key
+        key_map.push(letter.code)
+    end for 
+    constant = sum(key_map)
+    shift = []
+    for int in key_map
+        shift.push((bitXor(int,constant)^(floor(rnd(constant)*10)))%51414)
+    end for 
+    //degraded = []
+    //for byte in shift
+    //    degraded.push(byte.to_hex)
+    //end for 
+    out = md5(shift.join(":"))//degraded.join("")
+    return out[2:18] 
+end function
+
+Random.shuffle_chars = function
+    if not self._init then self.init    
+    chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".shuffle(self.Next(2147483647,1))
+    self.shuffled_chars = chars
+    return chars
+end function
+
+Random.uuid = function(salt=null)
+    if salt != null then self.init(salt)
+    max_len=16
+    chars = "?abcdef0123456789"
+    uuid = ""
+    if self._init == false then self.init
+    while len(uuid) < max_len
+        idx = self.Next(16,1)
+        uuid = uuid + chars[idx]
+    end while
+    return uuid
+end function
+
+Random.Name = function(seed=68989876)
+    seed = abs(seed) 
+    if not self._init then 
+        self.init
+    end if
+    chars = self.shuffled_chars.shuffle(seed)
+    length = self.Next(8,2)
+    n = ""
+    while len(n) < length
+        idx = self.Next(len(chars),0)
+        n = n + chars[idx]
+    end while
+    return n
+end function

@@ -1,0 +1,766 @@
+// @ignore-file unresolved-reference
+DefaultFiles = ["/",                            
+    "/etc",
+    "/etc/passwd",
+    "/etc/xorg.conf",
+    "/etc/fstab",
+    "/etc/apt",
+    "/etc/apt/sources.txt",         
+    "/lib",
+    "/sys",                         
+    "/sys/xorg.sys",                
+    "/sys/config.sys",              
+    "/sys/network.cfg",             
+    "/root",                        
+    "/root/Desktop",                
+    "/root/Downloads",              
+    "/root/Config",
+    "/root/.Trash",                 
+    "/home",                                   
+    "/var",                         
+    "/var/system.log",              
+    "/bin",                         
+    "/bin/cd",                      
+    "/bin/ls",                      
+    "/bin/ps",                      
+    "/bin/pwd",                     
+    "/bin/ifconfig",                
+    "/bin/iwconfig",                
+    "/bin/iwlist",                  
+    "/bin/cat",                     
+    "/bin/rm",                      
+    "/bin/mv",                      
+    "/bin/cp",                      
+    "/bin/ssh",                     
+    "/bin/ftp",                     
+    "/bin/mkdir",                   
+    "/bin/rmdir",                   
+    "/bin/chmod",                   
+    "/bin/reboot",                  
+    "/bin/whois",                   
+    "/bin/sudo",                    
+    "/bin/useradd",                 
+    "/bin/userdel",                 
+    "/bin/passwd",                  
+    "/bin/nslookup",                
+    "/bin/build",                   
+    "/bin/touch",                   
+    "/bin/chown",                   
+    "/bin/chgrp",                   
+    "/bin/groupadd",                
+    "/bin/groupdel",                
+    "/bin/groups",                  
+    "/bin/kill",                    
+    "/bin/ping",                    
+    "/bin/apt-get",                 
+    "/bin/man",                     
+    "/bin/whoami",                  
+    "/bin/ln",                      
+    "/bin/scp",                     
+    "/bin/bash",                    
+    "/usr",                         
+    "/usr/bin",
+    "/usr/bin/FileExplorer.exe",
+    "/usr/bin/Terminal.exe",
+    "/usr/bin/Mail.exe",
+    "/usr/bin/Browser.exe",
+    "/usr/bin/Notepad.exe",
+    "/usr/bin/Settings.exe",
+    "/usr/bin/LogViewer.exe",
+    "/usr/bin/CodeEditor.exe",
+    "/usr/bin/ImageViewer.exe",
+    "/usr/bin/PDFReader.exe",
+    "/usr/bin/Map.exe",
+    "/usr/bin/Manual.exe",
+    "/usr/bin/ScanLan.exe",
+    "/boot",                        
+    "/boot/System.map",             
+    "/boot/initrd.img",             
+    "/boot/kernel.img",             
+    "/server",                      
+    "/server/ftpd",                 
+    "/server/conf",                 
+    "/server/conf/ftpd.conf",       
+    "/Public",                      
+    "/Public/Downloads",
+    "/Public/Documents",
+]
+DefaultRegex = [
+    "^/lib/[^/]+\.so$",
+    "^/home/[^/]+(?:/(?:Desktop|Downloads|Config|\.Trash))?$",     
+]
+
+/*
+    Disk Rework Needed 
+    Changes: 
+        Change File = {} to CFile
+        rewrite disk so all files are indexed then Initialied as  CFile objects 
+        For building the disk, native get_file and get_folder functions should be used to populate the disk with file objects.
+        include error logging but not return error as part of the disk initialization process.
+        Ensure all files are represented as CFile objects within the disk structure with the file stored withing the cfile. 
+*/
+
+DiskUser = {}
+DiskUser.name = ""
+DiskUser.password = ""
+DiskUser.bank_account = ""
+DiskUser.bank_password = ""
+DiskUser.email = ""
+DiskUser.email_password = ""
+DiskUser.decrypted = false 
+DiskUser.missing = false 
+DiskUser.New = function(User)
+    u = new DiskUser
+    u.name = User
+    return u
+end function
+
+ValidLibSizes = {
+    "aptclient.so": 608423,
+    "blockchain.so": 137000,
+    "crypto.so": 447505,
+    "init.so": 542541,
+    "kernel_module.so": 553341,
+    "kernel_router.so": 166705,
+    "libadb.so": 287669,
+    "libcam.so": 319528,
+    "libchat.so": 344905,
+    "libftp.so": 387023,
+    "libhttp.so": 434541,
+    "librepository.so": 301164,
+    "librshell.so": 578187,
+    "libsmartappliance.so": 300623,
+    "libsmtp.so": 439400,
+    "libsql.so": 394046,
+    "libssh.so": 386482,
+    "libtrafficnet.so": 524728,
+    "metaxploit.so": 324387,
+    "net.so": 155905
+}
+
+
+Disk = {"require":"file","classID":"disk"}
+    // Disk Object, used for storing and interacting with file systems.
+    // Provide the disk with any object 
+    Disk.New = function(obj=null,ip=null,lan=null,dont_store=false)
+        
+        disk = new Disk
+        start = time
+        if obj.hasIndex("obj") then 
+            obj = obj.obj
+        end if 
+
+        if typeof(obj).is_match("shell") then 
+            ip= obj.host_computer.public_ip
+            lan = obj.host_computer.local_ip
+            obj = obj.host_computer.File("/")
+        end if 
+
+        if typeof(obj).is_match("computer") then 
+            ip = obj.public_ip
+            lan = obj.local_ip
+            obj = obj.File("/")
+        end if
+        logger.debug("Disk.New("+typeof(obj)+","+ip +","+lan+")", "Disk")
+        if not dont_store then
+            if ip != null and lan != null then
+                if Cloud.EnsureObjectPath(ip,lan,"disk") isa Error then
+                    return Error.New("StorageError","Failed to initialize cloud path for disk object","Disk.New")
+                end if
+            end if 
+        end if 
+        if typeof(obj) != "file" and typeof(obj) != "ftpFile" then return Error.New(57,"Invalid Object presented to Disk.New expected File got "+typeof(obj),"Disk")
+
+        disk.file = obj
+        disk.ip = ip
+        disk.lan = lan
+        disk.type = "disk"
+        disk.possible_libs = [] // list of possible libraries found on the disk, used for quickly finding useful files.
+        disk.passwords = {} // dictionary of passwords found on the disk
+        disk.bank = {} // dictionary of bank accounts found on the disk
+        disk.total_permissions = {"r":0,"w":0,"x":0} // total permissions for the disk
+        disk.mail = {} // dictionary of mail accounts found on the disk
+        disk.intresting_files = [] // list of all interesting files on the disk
+        disk.size = 0
+        disk.all_files = [] // list of all file objects on the disk
+        disk.all_folders = [] // list of all folder objects on the disk
+        disk.all_binaries = [] // list of all binary file objects on the disk - excluding folders
+        disk.all_folder_paths = [] // list of all folder paths on the disk
+        disk.writeable_folders = [] // list of all writeable folder objects on the disk
+        disk.all_file_paths = [] // list of all file paths on the disk
+        disk._indexes = {} // dictionary of all file and folder objects indexed by their path
+        disk.users = {} // dictionary of users found on the disk
+        disk.root = disk.get_root
+        disk.tree = disk.get_tree
+        disk.user = ""
+         
+        logger.debug("attempting to assume user from disk", "Disk")
+        r = disk.fast_assume
+        if r isa Error then disk.user = "cant_resolve" else disk.user = r
+        end_time = time
+        logger.debug("took: "+(end_time-start)+" Disk found: "+len(disk.passwords)+" passwords, "+len(disk.all_files)+" files, "+len(disk.all_folders)+" folders"+" User: "+disk.user, "Disk")
+        if not dont_store then
+            if lan != null then Cloud.StoreObject(ip,lan,"disk",disk.user,disk)
+        end if
+
+        to_seek = DefaultFiles
+        for files in disk._indexes.indexes
+            if to_seek.indexOf(files) == null then 
+                if files.starts_with("/home") then 
+                    tmp = escape(files)
+                    if not is_match(tmp,DefaultRegex[1]) then
+                        disk.intresting_files.push(files)
+                        continue
+                    end if
+                else if files.starts_with("/lib") then
+                    tmp = escape(files)
+                    reg = DefaultRegex[0]
+                    if not is_match(tmp,reg) then
+                        disk.intresting_files.push(files)
+                        continue
+                    end if
+                else
+                    disk.intresting_files.push(files)
+                end if
+            else 
+                continue 
+            end if
+        end for
+        
+        if not dont_store then
+            if lan != null then Cloud.StoreObject(ip,lan,"disk",disk.user,disk)
+        end if
+        return disk 
+    end function
+    //Takes Obj or null and will return a FILE object. Not DISK
+    //@returns {File}
+    Disk.need_file = function(obj)
+        if obj == null then obj = self.root
+        if typeof(obj) == "file" then return obj
+        if typeof(obj) == "ftpFile" then return obj
+        if typeof(obj) == "leaf" then return obj.file
+        if typeof(obj) == "File" then return obj
+        logger.debug("invalid object passed to Disk.need_file", "Disk")
+        return Error.New(1,"Invalid object passed to Disk.need_file","Disk.need_file")
+    end function
+
+    //Takes FILE and returns Root "/" obj NOT DISK
+    //@returns {File}
+    Disk.get_root = function(obj=null)
+        if obj == null then obj = self.file
+        dir = self.need_file(obj)
+        while true 
+            if dir.parent != null then dir = dir.parent
+            if dir.path == "/" then return dir 
+        end while
+    end function   
+    Disk.get_tree = function
+        on_disk = self.get_system
+        return on_disk
+    end function
+
+    // Must be called with a disk object 
+    // @params {string} path Path of file
+    // @returns {File}
+    // capable of returning files that have not yet been indexed by the disk object, but will be indexed after being grabbed.
+    Disk.grab_file = function(path)
+        if path.is_match("//") then path = path.replace("//","/")
+        Parent = parent_path(path)
+        if self._indexes.hasIndex(path) then return self._indexes[path]
+        if self._indexes.hasIndex(Parent) then 
+            parent_folder = self._indexes[Parent]
+            files = parent_folder.get_files + parent_folder.get_folders
+            if len(files) == 0 then return Error.New(2,"No readable files found in parent folder "+Parent,"Disk.grab_file") 
+            for f in files
+                if typeof(f) != "file" and typeof(f) != "ftpFile" and typeof(f) != "leaf" and typeof(f) != "File" then continue
+                if not self._indexes.hasIndex(f.path) then self.grow_tree(f)
+                if f.path == path then return self._indexes[path]
+            end for
+        end if
+        return Error.New(2,"File/Folder Not found "+path,"Disk.grab_file")
+    end function
+    
+    // Must be called with a disk object 
+    // @params {string} path Path of file
+    // @returns {File}
+    // capable of returning folders that have not yet been indexed by the disk object, but will be indexed after being grabbed.
+    Disk.grab_folder = function(path)
+       if path.is_match("//") then path = path.replace("//","/")
+        Parent = parent_path(path)
+        if self._indexes.hasIndex(path) then 
+            if self._indexes[path].is_folder then 
+                 return self._indexes[path]
+            else 
+                return Error.New(2,"File found at "+path+" but it is not a folder.","Disk.grab_folder")
+            end if
+        end if
+
+        if self._indexes.hasIndex(Parent) then 
+            parent_folder = self._indexes[Parent]
+            files = parent_folder.get_files + parent_folder.get_folders
+            for f in files
+                if not self._indexes.hasIndex(f.path) then self.grow_tree(f)
+                if f.path == path and f.is_folder then 
+                    return self._indexes[path]
+                else if f.path == path and not f.is_folder then
+                    return Error.New(2,"File found at "+path+" but it is not a folder.","Disk.grab_folder")
+                end if
+            end for
+        end if
+        return Error.New(2,"File/Folder Not found "+path,"Disk.grab_folder")
+    end function
+    
+    // Similar to computer.File but disk.
+    // use grab_file instead if you want to search for a file that may not be indexed yet.
+    Disk.File = function(path)
+        if path.is_match("//") then path = path.replace("//","/")
+        if self._indexes.hasIndex(path) then return self._indexes[path]
+        return Error.New(2,"File/Folder Not found "+path,"Disk.File")
+    end function
+
+    // Takes a file or folder object and adds it to the disk tree, while also collecting data on it. Returns a File object.
+    Disk.grow_tree = function(plant)
+        isbin = plant.is_binary
+        isfold = plant.is_folder
+        plantpath = plant.path
+        plantname = plant.name
+        readplant = plant.has_permission("r")
+        writeplant = plant.has_permission("w")
+        execplant = plant.has_permission("x")
+        parentplant = plant.parent
+        
+        if isbin and not isfold and plantname.is_match("\.so$") then 
+            if ValidLibSizes.hasIndex(plantname) then
+                cs = ValidLibSizes[plantname]
+                if val(plant.size) == cs and plant.is_binary and self.possible_libs.indexOf(plantpath) == null then
+                    self.possible_libs.push(plantpath)
+                end if 
+            else 
+                logger.debug(plantpath + " size " + plant.size + " does not match the valid size or name .", "Disk")
+            end if
+        end if
+
+        if isfold and (parent_path(plantpath) == "/home" or plantpath == "/root") then
+            r = DiskUser.New(plantname)
+            self.users[plantname] = r
+        end if
+
+        if typeof(plant) == "file" then
+            if not isbin and readplant then 
+                if plantpath.is_match("(Bank|Mail)\.txt$") then
+                    t = plant.get_content.trim
+                    if t.indexOf(":") != null then
+                        p = t.split(":")
+                        pp = plantpath.split("/")[1:]
+                        if len(pp) > 2 then 
+                            if pp[0] == "home" then 
+                                user = pp[1]
+                            else if pp[0] == "root" then 
+                                user = "root"
+                            else
+                                logger.debug("unknown user path: " + pp, "Disk")
+                                user = "unknown"
+                            end if
+                        else 
+                            user = plant.owner
+                        end if
+
+                        if not self.users.hasIndex(user) then self.users[user] = DiskUser.New(user)
+                        
+                        if plantname == "Bank.txt" then
+                            if Kernel.__inits__.database then
+                                er = Kernel.Database.load_or_create("Credentials", "Bank",["bank_account","password"])
+                                if er isa Error then logger.debug(er.msg, "Disk")
+                                d = {"bank_account": p[0],"password": p[1]}
+                                er = Kernel.Database.add_records("Credentials", "Bank", d)
+                                if er isa Error then logger.debug(er.msg, "Disk")
+                            end if
+                            self.users[user].bank_account = p[0]
+                            self.users[user].bank_password = p[1]
+                            self.passwords[p[0]] = p[1]
+                        end if
+                        if plantname == "Mail.txt" then
+                            if Kernel.__inits__.database then
+                                er = Kernel.Database.load_or_create("Credentials", "Mail",["mail_account","password"])
+                                if er isa Error then logger.debug(er.msg, "Disk")
+                                d = {"mail_account": p[0],"password": p[1]}
+                                er = Kernel.Database.add_records("Credentials", "Mail", d)
+                                if er isa Error then logger.debug(er.msg, "Disk")
+                            end if
+                            self.users[user].mail_account = p[0]
+                            self.users[user].mail_password = p[1]
+                            self.passwords[p[0]] = p[1]
+                        end if
+                    end if
+                else if plantpath.is_match("^/etc/passwd$") and readplant then
+                    t = plant.get_content.trim
+                    users = t.split("\n")
+                    for u in users
+                        parts = u.split(":")
+                        if len(parts) >= 2 then
+                            username = parts[0]
+                            password = parts[1]
+                            if not self.users.hasIndex(username) then 
+                                self.users[username] = DiskUser.New(username)
+                            end if 
+                            self.users[username].password = password
+                            self.passwords[username] = password
+                        end if
+                    end for
+                end if  
+            end if 
+        end if 
+        if writeplant then self.total_permissions["w"] += 1
+        if readplant then self.total_permissions["r"] += 1
+        if execplant then self.total_permissions["x"] += 1
+        f = File.New(plant)
+        self._indexes[plantpath] = f
+        return f
+    end function
+
+    // Simply extracts all files and folders from a given folder and returns them as an object. if recursive is true, it will also extract all files and folders from any subfolders.
+    Disk.extract_folder = function(folder,recursive=true,depth=0)
+        if not folder.is_folder then return Error.New(57,"Function Requires a File OBJ"+"Disk.extract_folder","Disk")
+        on_disk = folder.get_files + folder.get_folders
+        files = []
+        while len(on_disk) > 0
+            plant = on_disk.pull
+            if plant.is_folder and not plant.is_symlink then on_disk = plant.get_files + plant.get_folders + on_disk
+            if plant.is_folder and recursive then on_disk = plant.get_files + plant.get_folders + on_disk
+            files.push(File.New(plant))
+        end while
+        return files
+    end function
+
+    // Extracts the entire system and collects data on it. 
+    Disk.get_system = function(folder=null)
+        if folder == null then folder = self.root else folder = self.need_file(folder)
+        if folder isa Error then return folder.trace("Disk.get_system") 
+        self.all_files = [] // list of all file objects on the disk
+        self.all_binaries = [] // list of all binary file objects on the disk - excluding folders
+        self.all_folders = [] // list of all folder objects on the disk
+        self.all_folder_paths = [] // list of all folder paths on the disk
+        self.writeable_folders = [] // list of all writeable folder objects on the disk
+        self.all_file_paths = [] // list of all file paths on the disk
+        self._indexes = {} // dictionary of all file and folder objects indexed by their path
+        self.possible_libs = []
+        
+        self.size = 0
+
+        if not folder.is_folder then 
+            logger.error("Disk.get_system encountered: folder is not a valid folder object")
+            return Error.New("InvalidObject","Function Requires a File OBJ"+"Disk.get_system","Disk")
+        end if 
+        system_disk = []
+        on_disk = self.load_system(folder)
+        if on_disk isa Error then return on_disk.trace("Disk.get_system")  
+        if not on_disk isa list then return Error.New("TypeError","on_disk is not a list, got: " + typeof(on_disk),"Disk.get_system") 
+        logger.debug("loaded: "+len(on_disk) + " items from disk.", "Disk")
+        //if on_disk isa Error then return on_disk.trace("Disk.get_system") 
+        /*
+            idk what happened
+        */
+        logger.debug("starting disk traversal from: " + path(folder), "Disk")
+        // all objects being pulled "should" be File type objects not CFile 
+        idx = 0 
+        while len(on_disk) > 0
+            idx = idx + 1
+            plant = pull(on_disk)
+            
+            if plant isa Error then 
+                logger.error("Disk.get_system encountered: " + plant.message)
+                continue
+            end if 
+
+            if not typeof(plant) == "file" then 
+                logger.error("Disk.get_system encountered: plant is not a valid file object got: " + typeof(plant)+":"+plant)
+                return Error.New("InvalidObject","Invalid file object got: " + typeof(plant),"Disk.get_system")
+            end if
+
+            // total size of the disk - depricated due to recent changes in file system 
+            if not plant.is_folder and not plant.is_symlink then self.size = self.size + to_int(plant.size)
+
+            if plant.is_folder then 
+                self.all_folders.push(plant) 
+                self.all_folder_paths.push(plant.path)
+            else 
+                self.all_files.push(plant)
+                if plant.is_binary then self.all_binaries.push(plant)
+            end if 
+
+            if plant.is_folder and plant.has_permission("w") and plant.has_permission("x") then self.writeable_folders.push(plant)
+
+            system_disk.push(self.grow_tree(plant))
+            //if not plant.is_binary and plant.has_permission("r") then 
+            //    t = plant.name.lower
+            //end if
+        end while
+        logger.debug("finished disk traversal, total items processed: " + idx, "Disk")
+        return system_disk
+    end function
+    
+    Disk.load_system = function(folder=null)
+        logger.debug("loading system files: "+self.ip+"@"+self.lan, "Disk")
+        if folder == null then folder = self.root
+        on_disk = [folder]
+        loaded_files =[]
+        if not on_disk isa list then return Error.New("TypeError","on_disk is not a list, got: " + typeof(on_disk),"Disk.load_system")
+        while len(on_disk)>0 and on_disk isa list 
+            file = pull(on_disk)
+            loaded_files.push(file)
+            if is_folder(file) == true  then 
+                folders = get_folders(file)
+                files = get_files(file)     
+                
+                if files isa string then 
+                    logger.debug("no access to contents of: "+file.path+ " "+files, "Disk")
+                else 
+                    on_disk = files + on_disk 
+                end if 
+                
+                if folders isa string then 
+                    logger.debug("failed to access: "+file.path + " : " + folders, "Disk")
+                else 
+                    on_disk = folders + on_disk
+                end if
+            end if
+            
+        end while
+        return loaded_files
+    end function
+
+    // Attempts to assume the user of the disk based on file permissions and ownership. Returns a string of the assumed user or an error if it fails.
+    Disk.fast_assume = function(fail=true)
+        top = self.File("/")
+        if top isa Error or not top isa File then return "*unknown"
+        if top.effective_permissions == "rwx" and top.permissions != "drwxrwxrwx" then return "root"
+        //if top.chmod("u+r") == "" then 
+        //    if top.permissions[1:4].is_match("r") then return top.owner else top.chmod("u-r")
+        //    return top.owner
+        //end if
+
+        home = self.grab_file("/home")
+        if home isa Error and not fail then
+            logger.debug("disk_assume encountered an error accessing /home: " + home.msg, "Disk")
+            return self.fast_assume(true)
+        else if home isa Error and fail then
+            return "*unknown"
+        end if
+
+        folders = home.get_folders
+        
+        if folders isa Error then return "*unknown"
+        if len(folders) == 0 then return "*observer"
+        for f in folders
+            perms = f.permissions
+            user = perms[1:4]
+            grp = perms[4:7]
+            oth = perms[7:]
+            try = f.chmod("u+r")
+            if try != "" then continue
+            if not user.is_match("r") then try.chmod("u-r")
+            if f.owner != "guest" then return f.owner 
+        end for 
+        return "guest"
+    end function 
+    
+    // Types : int : 0:any | 1:binary | 2: text | 3: folder
+    // Dir : str : Used for matching to parent 
+    // All : bool : return list [1] or matched file [0]
+    // @returns {list | file}
+    Disk.find_file = function(s,type=0,dir=null,all=0)
+        found = []
+        if s == "/" and type == 3 and dir == null and not all then return self.root
+        if s == null then s = "/"
+        for file in self.tree
+            if not is_match(file.path,escape(s)) then continue
+            if dir != null and not is_match(file.parent.path,escape(dir)) then continue
+            if type == 0 then 
+                found.push(file)
+            else if type == 1 and file.is_binary then 
+                 found.push(file)
+            else if type == 2 and not file.is_binary then 
+                 found.push(file)
+            else if type == 3 and file.is_folder then 
+                 found.push(file)
+            end if 
+            if len(found) != 0 and not all then 
+                return found[0]
+            else  
+                continue
+            end if 
+        end for
+        logger.debug("Found "+len(found)+" matches for: "+s, "Disk")
+        if len(found) != 0 then 
+            if all then return found else return found[0]
+        else 
+            return Error.New("Disk","File not found: "+s,"find_file")
+        end if 
+    end function
+
+    // deprecated, use fast assume. 
+    Disk.whoami = function
+        return self.fast_assume
+    /*
+        perms = []
+        full = []
+        can_read = [] // files with read permissions 
+        can_execute = [] // files with execute permissions
+        can_write = []         //files with write perm 
+        fwwpo = {}        //Owners from files with write permissions.
+        posx = 100/len(self.tree) 
+        cindex = {}
+        con_dex = function(own,c)
+            if cindex.hasIndex(own) then cindex[own] = cindex[own] + c else cindex[own] = c
+        end functio
+        own_dex =function(owner)
+            if fwwpo.hasIndex(owner) then fwwpo[owner] = fwwpo[owner] + 1 else fwwpo[owner] = 1
+        for f in self.tree
+            if not f.path.escape.is_match("(root|home|etc)") then continue
+            if f.effective_permissions == "rwx" then 
+                full.push(f) 
+                if f.permissions.is_match("w") then
+                    own_dex(f.owner)
+                    p = f.permissions 
+                    usr = p[1:4] // File Owner Permissions 
+                    grp = p[4:7] // File Group Permissions
+                    oth = p[7:] // Everyone else - 
+                    if usr.is_match("w") and not oth.is_match("w") then con_dex(f.owner,posx)
+                else if f.owner == "guest" and f.path.is_match("\/home\/guest") then
+                    if f.permissions.is_match("rwxrwx") then 
+                        con_dex(f.owner,posx)
+                    end if 
+                else
+                    if f.owner == "root" then con_dex("root",10) else con_dex(f.owner,posx)
+                end if 
+            else
+                if f.can_write then 
+                    can_write.push(f.path)
+                end if 
+                if f.can_read then 
+                    can_read.push(f.path)
+                end if
+                if f.can_execute then 
+                    can_execute.push(f.path)
+                end if
+                con_dex(f.owner,-(posx))
+            end if 
+        end for 
+        if len(full) == len(self.tree) then con_dex("root",55)    
+            
+        if len(full) == 0 then  // no permissions 
+            if len(can_write) > 0  then return "visitor"
+            if len(can_execute) > 0 then return "visitor+"
+            if len(can_read) > 0 then return "observer+"
+            return "hobo"
+        end if 
+        high = 0.0
+        p = ""
+        for i in cindex
+            if i.value > high then 
+                p = i.key
+                high = i.value
+            end if 
+        end for 
+        if p == "" then return "observer"
+        logger.debug("File ownership index: " + cindex, "Disk")
+        logger.debug("File ownership count: " + fwwpo, "Disk")
+        logger.debug("Disk assumes "+round(len(full)/len(self.tree)*100)+"% "+ p, "Disk")
+        for i in cindex.indexes
+            self.users[i] = false
+        end for
+        self.user = p
+        
+        return p
+    */
+    end function
+    //return a random_file from a folder 
+    Disk.random_file = function(parent_path=null)
+        if self.grab_file(parent_path) isa Error then return Error.New("Disk","Invalid parent path provided to random_file","random_file")
+        ran = Random.New(Random.MaxValue)
+        file = false 
+        while not file 
+            dir_index = ran.Next(len(self.all_files)-1,0)
+            pf = self.all_files[dir_index]
+            if parent_path != null and pf.parent.path != parent_path then file = false else file = pf
+        end while
+        return file 
+    end function
+
+    // return a random folder
+    // par: parent directory to search within
+    // needs_write: if true, only return folders with write permissions
+    // upon failure will return with Error mesage. 
+    Disk.random_dir = function(par=null,needs_write=false)
+        if par == null then par = "/"
+        if self.grab_file(par) isa Error then return Error.New(
+            "Disk",
+            "Invalid parent path provided to random_file",
+            "Disk.RandomDir"
+            )
+        ran = new Random
+        ran.init
+        file = Error.New("NoFileFound","Unable to find a folder matching criteria.","Disk.RandomDir") 
+        if needs_write then pfa = self.writeable_folders else pfa = self.all_folders
+        while file isa Error and len(pfa) > 0
+            dir_index = ran.Next(0,len(pfa)-1)
+            pf = pfa[dir_index]
+            pfa.remove(dir_index)
+            logger.debug("Checking folder: "+typeof(pf), "Disk")
+            if pf.path.is_match("Desktop") and len(pfa) > 2 then continue
+            if pf.path.is_match("sys") and len(pfa) > 2 then continue
+            if not pf.has_permission("w") and not pf.has_permission("x") then continue
+            file = pf
+        end while
+        if file isa string then file = self.grab_file(file)
+        if file isa Error then return file
+        logger.debug("Random folder selected: "+file.path, "Disk")
+        return file 
+    end function
+    // returns true if the current user is root
+    Disk.is_root = function 
+        return self.whoami == "root"
+    end function
+
+    Disk.print_tree = function(starting_dir="/",detailed=false)
+        to_out = ""
+        offset = starting_dir.count("/")
+        if offset == 0 then offset = 1
+        logger.debug("Starting directory: " + starting_dir +" Dir Count: " + offset, "Disk")
+        starting_folder = self.grab_file(starting_dir)
+        if starting_folder isa Error then return starting_folder.trace("Disk:print_tree")
+        if not starting_folder.is_folder then return Error.New("Disk","The specified starting path is not a folder.","Disk:print_tree")
+        folders = starting_folder.get_folders
+        to_out = starting_dir + char(10) 
+        // add files to print 
+        parse_folders = starting_folder.get_files + starting_folder.get_folders
+        while len(parse_folders) > 0
+            file = parse_folders.pull
+            file_offset = len(file.path.split("/")) - offset
+            if file.is_folder then
+                to_out = to_out + " "*file_offset +"<b><#fa1>-"+ file.path 
+                parse_folders = file.get_files + file.get_folders + parse_folders
+            else
+                color = File.New(file).color
+
+                to_out = to_out + " "*file_offset +" >" +color+ file.name 
+            end if 
+            if detailed then 
+                ef = ""
+                if file.has_permission("r") then ef = ef + "r"
+                if file.has_permission("w") then ef = ef + "w"
+                if file.has_permission("x") then ef = ef + "x"
+                to_out = to_out + " <#f17f03>"+ ef +" ["+ file.owner +"]\n"
+            else
+                to_out = to_out + char(10)
+            end if
+        end while
+        return to_out
+    end function
+    // Update the disk object with a new file or folder
+    // Doesnt overwrite existing EXCEPT for the index. 
+    Disk.update = function(obj=null)
+        self.root = self.get_root
+        self.tree = self.get_tree
+        return self
+    end function

@@ -1,0 +1,17 @@
+//["name","description","usage","alias","class","short_desc","__run__"]
+LogsCMD = {
+    "name":"logs",
+    "alias":null,
+    "description":"Displays debug logs",
+    "class":"CLI",
+    "short_desc":"Shows recent debug logs",
+    "usage":"logs -m <max_lines>",
+    "args":[
+        Kwarg.New("max_lines","int","m").Info("Max number of lines/logs to display").Default(1000)
+    ]
+}
+LogsCMD.__run__ = function(kernel, args)
+
+    logs = tail(logger.log_buffer,args.max_lines)
+    return {"output": logs.join(char(10)),"data": logs}
+end function

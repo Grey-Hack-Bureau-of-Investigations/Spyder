@@ -1,0 +1,17 @@
+Version: 0.0.5
+Changes:
+- Added Token Parse input protections to prevent invalid args/kwars from being passed into the args
+- Added a 0.1 sec delay in the settings explorer so that selecting Menu options is easier and less chaotic 
+- Added apt_get support (partialy)
+
+- Changed AptClient Library Functions and Error Handling. 
+
+Version 0.0.6
+HotFix:
+    I broke the argparse
+Added:
+- Added a scanlan command to scan the LOCAL network. V1
+- Changed echo command help 
+- changes to AptClient
+- added a tree option to the scanlan 
+

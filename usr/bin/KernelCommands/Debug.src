@@ -1,0 +1,78 @@
+DebugCMD = {}
+DebugCMD.name = "debug"
+DebugCMD.alias = "dbg"
+DebugCMD.description = "Toggle debug logs and inspect cloud object storage."
+DebugCMD.short_desc = "Debug logs and cloud state."
+DebugCMD.usage = "debug [--cloud] [--exists --ip <ip> --lan <lan> --type <type> --user <user>] [--new --source shell|computer]"
+DebugCMD.args = [
+    Kwarg.New("cloud","bool","c").Info("Print cloud storage summary grouped by IP, LAN, type and user."),
+    Kwarg.New("exists","bool","e").Info("Check if object exists in cloud at IP/LAN/type/user."),
+    Kwarg.New("new","bool","n").Info("Create a new cloud instance from current shell/computer source."),
+    Kwarg.New("source","string","s").Info("Object source for --new: shell or computer.").Default("shell"),
+    Kwarg.New("ip","string","i").Info("Public IP key for cloud query."),
+    Kwarg.New("lan","string","l").Info("LAN key for cloud query."),
+    Kwarg.New("type","string","t").Info("Object type key for cloud query: shell/computer/disk."),
+    Kwarg.New("user","string","u").Info("User key for cloud query.")
+]
+
+DebugCMD._show_cloud = function
+    out = []
+    if len(Cloud.Objects.indexes) == 0 then return "Cloud.Objects is empty."
+
+    for ip in Cloud.Objects.indexes
+        out.push("[IP] " + ip)
+        for lan in Cloud.Objects[ip].indexes
+            out.push("  [LAN] " + lan)
+            for type in Cloud.Objects[ip][lan].indexes
+                users = Cloud.Objects[ip][lan][type].indexes
+                out.push("    [TYPE] " + type + " | users=" + len(users))
+                if len(users) > 0 then out.push("      " + users.join(", "))
+            end for
+        end for
+    end for
+    return out.join("\n")
+end function
+
+DebugCMD._resolve_source = function(source)
+    if source == null then source = "shell"
+    source = source.lower
+
+    if source == "shell" then return get_shell
+    if source == "computer" then return host_computer(get_shell)
+    return Error.New("InvalidArgument","Unsupported source '"+source+"'. Use shell or computer.","DebugCMD._resolve_source")
+end function
+
+DebugCMD.__run__ = function(kernel,args)
+    if args.cloud then
+        output = DebugCMD._show_cloud
+        return {"output":output,"data":Cloud.Objects}
+    end if
+
+    if args.exists then
+        if not args.ip or not args.lan or not args.type or not args.user then
+            return Error.New("InvalidArguments","--exists requires --ip, --lan, --type and --user","DebugCMD")
+        end if
+        exists = Cloud.ObjectExists(args.ip,args.lan,args.type,args.user)
+        msg = "exists("+[args.ip,args.lan,args.type,args.user].join(";")+") => "+exists
+        return {"output":msg,"data":exists}
+    end if
+
+    if args["new"] then
+        src = DebugCMD._resolve_source(args.source)
+        if src isa Error then return src.trace("DebugCMD")
+        created = Cloud.NewInstance(src)
+        if created isa Error then return created.trace("DebugCMD")
+        out = "New instance created for source '"+args.source+"': type="+typeof(created)
+        return {"output":out,"data":created}
+    end if
+
+    if logger.stdbg then
+        logger.stdbg = false
+        return {"output":"Debugging logs disabled.","data":null}
+    else
+        logger.stdbg = true
+        return {"output":"Debugging logs enabled.","data":null}
+    end if
+end function
+
+// ERROR: Errors not found in map 

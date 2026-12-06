@@ -1,0 +1,24 @@
+logger.debug("loading FileCommands...", "FileCommands")
+#include "ListFiles.src"
+#include "FileInfo.src"
+#include "Concatenate.src"
+#include "Swap.src"
+#include "Move.src" 
+#include "Rename.src"
+#include "Delete.src" 
+#include "Copy.src"
+#include "ChangeMode.src"
+#include "ChangeOwner.src"
+#include "ChangeGroup.src"
+
+CommandLoader.ImportCommand(ListFilesCMD,"File")
+CommandLoader.ImportCommand(FileInfoCMD,"File")
+CommandLoader.ImportCommand(ConcatenateCMD,"File")
+CommandLoader.ImportCommand(SwapCMD,"File")
+CommandLoader.ImportCommand(MoveCMD,"File")
+CommandLoader.ImportCommand(RenameCMD,"File")
+CommandLoader.ImportCommand(RemoveCMD,"File")
+CommandLoader.ImportCommand(CopyCMD,"File")
+CommandLoader.ImportCommand(ChownCMD,"File")
+CommandLoader.ImportCommand(ChgrpCMD,"File")
+CommandLoader.ImportCommand(ChmodCMD,"File")

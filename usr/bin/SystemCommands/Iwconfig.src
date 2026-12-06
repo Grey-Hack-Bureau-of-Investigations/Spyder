@@ -1,0 +1,87 @@
+IwconfigCMD = {"name":"iwconfig","alias":"iwc","category":"system"}
+    IwconfigCMD.args = [
+        Kwarg.New("device","string").Alias("d").Info("Specify a wireless network device to view its configuration").Default("wlan0"),
+        Kwarg.New("essid","string").Alias("e").Info("Set the ESSID for the specified device").Default(""),
+        Kwarg.New("bssid","string").Alias("b").Info("Set the BSSID for the specified device").Default(""),
+        Kwarg.New("password","string").Alias("p").Info("Set the WIFI password for the specified device").Default(""),
+        Kwarg.New("gui","bool").Alias("g").Info("Use GUI prompt to enter WIFI password")
+        ]
+    IwconfigCMD.requires = {"ClassValue":1}
+    
+    IwconfigCMD.short_desc = "Used to change wireless network."
+    IwconfigCMD.description = "Allows user to change wireless network configurations to Change WIFI connections ."
+    IwconfigCMD.usage = "iwconfig [-d <device|wlan0>] [-e <essid>] [-b <bssid>] [-p <password>]"
+    IwconfigCMD.requirements = {"object":"computer","internet":true}
+    IwconfigCMD.password = false
+    //@returns string list of files in the specified directory
+    IwconfigCMD.__run__ = function(session,args)
+        if args.essid == "" and args.bssid == "" and args.gui == "" then return Error.New("CommandError",self.usage,"iwconfig")
+        interface = session.Computer.network_devices
+        if interface isa Error then return interface.trace("iwconfig") 
+        if interface["wlan0"] == false then return Error.New("CommandError","Wireless network device wlan0 not found.","iwconfig") 
+
+        valid_networks = session.Computer.wifi_networks("wlan0")
+        if valid_networks isa Error then return valid_networks.trace("iwconfig") 
+        valid_networks = sort(valid_networks, "pwr")
+
+
+        if args.gui then 
+            wifi_list= []
+            for net in valid_networks
+                logger.debug("network: "+net, "IwconfigCMD")
+                wifi_list.push(net.values.join(" "))
+            end for 
+
+            w = []
+            for s in wifi_list
+                w.push(str([len(w)])+ " "+s)
+            end for
+            wifi_list = w
+    
+            while true
+                selection = Interface.number_input(
+                    "Available WIFI Networks:\n"+
+                    format_columns(wifi_list.join(char(10)))+
+                    "\n\nSelect a network id: ",
+                    len(wifi_list)-1
+                )
+                if selection isa Error then return selection.trace("iwconfig")
+                if not val(selection) isa number then continue 
+                selection = valid_networks[selection]
+                if user_input("Confirm selection: "+selection.values.join(" ")+" . \nPress y to continue: ") == "y" then break
+            end while 
+
+            s = selection
+            essid = s.essid
+            bssid = s.bssid
+
+            password = Interface.password_input("Enter WIFI Password for "+essid+": ",false)
+            //if password == "X" then
+            //    instance = new Hydra
+            //    instance.init(session.ip)
+            //    instance.TestCases.Wifi = {"essid":essid,"bssid":bssid,"pass":null,"pc":session.computer}
+            //    instance.testcase = @instance.TestWifi
+            //    password = instance.run
+            //    if password == false then
+            //        return Error.New("WIFIError","Failed to hack WIFI network: "+essid,"iwconfig")
+            //    end if
+            //end if
+            args.essid = essid
+            args.bssid = bssid
+            args.password = password
+        end if
+
+        connection = session.Computer.connect_wifi(args.device,args.essid,args.bssid,args.password)
+
+        if connection isa Error then return connection.trace("iwconfig")
+        if connection == false then 
+            hack = user_input("WIFI Password incorrect. Would you like to attempt hacking it \n(crypto.so required)? (Y/N): ")
+            if hack.upper != "Y" then return Error.New("WIFIError","Failed to connect to WIFI network: "+args.essid,"iwconfig")
+            //@reminder Implement WIFI hacking command here.
+            // Command.load("mywifi -e "+args.essid+" -b "+args.bssid,session)
+            return Error.New("WIFIError","WIFI Hacking not yet implemented.","iwconfig")
+        end if 
+
+        return {"output":"Connected to WIFI Network: "+args.essid,"data":connection}
+
+    end function

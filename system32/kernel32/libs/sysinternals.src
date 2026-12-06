@@ -1,0 +1,743 @@
+// @ignore-file unresolved-reference
+
+NumToSize = function(bytes)
+    bytes = val(bytes)
+    if bytes isa string then bytes = 0 
+    if bytes == 0 then return "0B"
+    units = ["B", "KB", "MB", "GB", "TB"]
+    i = 0
+    while bytes >= 1000 and i < units.len - 1
+        bytes = bytes / 1000.0
+        i = i + 1
+    end while
+    return round(bytes, 2)+ units[i]
+end function
+
+NumToHex = function(decimal)
+    hex = "0123456789abcdef"
+    decimal = decimal%268435456
+    bitmap = [268435456,16777216,1048576,65536,4096,256,16,1]
+    hexadecimal = []
+    start = 0 
+    for bit in bitmap 
+        if decimal >= bit then 
+            start = 1 
+            rem = floor(decimal / bit)
+            byte = bit * rem
+            decimal = decimal - byte
+            hexadecimal.push(hex[rem])
+        else 
+            if start then hexadecimal.push(hex[0]) else continue
+        end if
+    end for 
+
+	while len(hexadecimal) < 2; hexadecimal.insert(0,"0"); end while
+    return hexadecimal.join("")
+end function
+
+HexToNum = function(hexcode)
+    hexcode = hexcode.reverse 
+    hex = "0123456789abcdef"
+    bitmap = [1]
+    while len(bitmap) < len(hexcode)
+        bitmap.insert(0,bitmap[0]*16)
+    end while
+    bytemap = []
+    for i in range(0,(len(hexcode)-1))
+        ix = hex.indexOf(hexcode[i])
+        t = ix * bitmap[i] 
+        bytemap.push(t)
+    end for
+    return sum(bytemap)
+end function
+
+indexOfBefore = function(self,pattern, idx)
+    if idx <= 0 then return -1
+    data = self[0:idx]
+    pos = data.lastIndexOf(pattern)
+    return pos
+end function
+
+indexOfAfter = function(self,pattern, idx) 
+    if idx >= len(self) - 1 then return -1
+    pos = self.indexOf(pattern, idx)
+    return pos
+end function
+
+string.indexOfAfter = function(pattern,idx)
+    return indexOfAfter(self,pattern,idx)
+end function
+string.indexOfBefore = function(pattern,idx)
+    return indexOfBefore(self,pattern,idx)
+end function
+
+tail = function(item,count) 
+    if count <= 0 or len(item) == 0 then return []
+    start = item.len - count 
+    if start < 0 then start = 0 
+    return item[start:]
+end function 
+
+head = function(item,count)
+    if count <= 0 or len(item) == 0 then return []
+    if count > item.len then count = item.len-1
+    return item[:count]
+end function 
+
+//duotrigesimal system base32
+Dts = {}
+    Dts.bitmap = [1]
+    Dts.dtsbitmap = [1]
+    Dts.dts = "0123456789ABCDEFGHIJKLMNOPQRSTUV" 
+    Dts.NumToDts = function(num)
+        self.bitmap = [1]
+        dtsdec = []
+        start = 0 
+        while self.bitmap[0] < num 
+            self.bitmap.insert(0,self.bitmap[0]*32)
+        end while
+
+        for bit in self.bitmap 
+            if num >= bit then 
+                start =1 
+                rem = floor(num/bit)
+                byte = bit*rem
+                num = num-byte 
+                dtsdec.push(self.dts[rem])
+            else
+                if start then dtsdec.push(self.dts[0]) else continue 
+            end if 
+        end for 
+        while len(dtsdec) < 2; dtsdec.insert(0,"0"); end while 
+        return dtsdec.join("")
+    end function
+
+    Dts.DtsToNum = function(dtsdec)
+        
+        dtsdec = dtsdec.reverse 
+        bitmap = self.dtsbitmap
+        while len(bitmap) < len(dtsdec)
+            bitmap.insert(0,bitmap[0]*32)
+        end while
+
+        bytemap = []
+        for i in range(0,slen(dtsdec))
+            ix = self.dts.indexOf(dtsdec[i])
+            t = ix * bitmap[i] 
+            bytemap.push(t)
+        end for
+        return sum(bytemap)
+    end function
+
+    number.to_dts = function
+        return Dts.NumToDts(self)
+    end function 
+    
+    string.dts = function
+        return Dts.DtsToNum(self)
+    end function 
+
+/*
+    |=========================================================================|
+    |==|                        NUMBER INTRINSICS                          |==|
+    |=========================================================================|
+*/
+number.length = function
+    return len(str(self))
+end function
+
+number.floor = function()
+    return floor(self)
+end function
+
+number.is_int = function
+    return self == self.floor
+end function
+
+number.is_float = function
+    return self != self.floor
+end function
+
+number.to_hex = function
+        num = self
+        return NumToHex(num)
+end function
+number.uint = function
+		max = 4294967296
+        if (self < 0) then return (max+self )
+        if (self >= max) then return self % max 
+        return self
+    end function 
+number.to_int = function(num)
+        return floor(str(num).to_int)
+    end function
+
+number.int32 = function 
+    Max = 2147483648 // 2^31
+    Min = -2147483648
+    Range = 4294967296 // 2^32`
+    self = self % Range
+    if self >= Max then return self - Range
+    if self < -Max then return self + Range
+    return self
+end function
+number.is_null = function
+        return (self == null)
+    end function
+// returns percentage of numer provided
+number.percentage= function(of)
+    return self / of * 100
+end function
+
+// will mutate type into string.
+number.brace = function 
+    num = "["+self+"]" 
+    return num 
+end function
+
+number.int = function 
+    Max = 2147483648 // 2^31
+    Range = 4294967296 // 2^32`
+    self = self % Range
+    if self >= Max then return self - Range
+    if self < -Max then return self + Range
+    return self
+end function
+num_to_int = function(num)
+        return to_int(num).int
+end function
+
+
+
+/*
+    |=========================================================================|
+    |==|                        STRING INTRINSICS                          |==|
+    |=========================================================================|
+*/
+escape=function(self)
+  return self.replace("(?=\\|\.|\+|\*|\?|\^|\$|\(|\)|\[|\]|\{|\}|\|)","\")
+end function
+
+string.HexToNum = function
+    return HexToNum(self)
+end function
+string.length = function
+    return len(self)
+end function
+string.pretty_print_table = function(joiner=" | ", sep=" : ")
+    lines = self.split(char(10))
+    max = 0 
+    out = ""
+    for line in lines
+        parts = line.split(sep)
+        x = len(parts[0].trim.replace("<[^>]*>",""))
+        if x > max then max = x
+    end for
+    for line in lines
+        parts = line.split(sep)
+        if len(parts) < 2 then continue
+        x = len(parts[0].trim.replace("<[^>]*>",""))
+        padding = max - x
+        out = out + parts[0]+(" "*padding)+joiner+parts[1:].join(" ") + char(10)
+    end for
+    return out
+end function
+
+string.nullOrEmpty = function(str)
+        return str == null or str == ""
+    end function
+
+
+string.escape=@escape
+string.format_columns = function(x=1)
+    return format_columns(self,x)
+end function
+string.is_pip = function; if is_valid_ip(self) and not is_lan_ip(self) then return 1 else return 0; end function
+string.is_lan = function; if is_valid_ip(self) and is_lan_ip(self) then return 1 else return 0; end function
+string.is_ip = function; if is_valid_ip(self) or is_lan_ip(self) then return 1 else return 0; end function
+string.color = function(x); return "<color="+x+">"+self+"</color>";end function
+string.is_num = function; return to_int(self) isa number; end function
+string.color_ip = function
+    if not self.is_ip then return self
+    color = str(ip_to_int(self))
+    return "<color=#"+color[0:6]+">"+self + "</color>"
+end function
+slen = function(s)
+    return len(s) - 1
+end function
+string.slen = function
+    return len(self) - 1
+end function
+string.count = function(s="")
+    o = len(self)
+    if o == 0 or len(self) == 0 then return 0 
+    b = len(self.split(s))-1//len(self.replace("[^"+s.escape+"]"))
+    return (o - b)
+end function
+string.print = function
+    return self
+end function
+string.bold = function
+    return "<b>"+self+"</b>"
+end function
+string.is_null = function
+        if self == null then return true 
+        if self == "" then return true 
+        return (self == null or self == "")
+    end function
+string.ToUpper = function
+        return self[0].upper + self[1:]
+end function
+string.color = function(color)
+    return "<color=" + color + ">" + self + "</color>"
+end function
+// trim characters from both ends of a string matching the charSet
+string.trimchar = function(charSet)
+    for c in charSet
+        if self[0].is_match(c) then self = self[1:]
+        if self[-1].is_match(c) then self = self[:-1]
+    end for
+    return self
+end function
+
+string.is_digit = function
+    return self.is_match("^[0-9]+$")
+end function
+string.is_alpha = function
+    return self.is_match("^[A-Za-z]+$")
+end function
+string.is_alphanumeric = function
+    return self.is_match("^[A-Za-z0-9]+$")
+end function
+string.is_valid_name = function
+    // A valid name can contain letters, numbers, underscores, and hyphens, and must start with a letter
+    return not self.is_match("[^a-zA-Z0-9._-]+")
+end function
+
+// supports {0}-{LEN} placeholders
+string.format = function(args)
+    for i in range(0,len(args)-1)
+        r = args[i]
+		if r == null then r = ""
+        placeholder = "\{" + i + "\}"
+        self = self.replace(placeholder, str(r))
+    end for
+    return self
+end function
+
+string.center = function (width, fillChar=" ")
+    if len(self) >= width then return self
+    totalPadding = width - len(self)
+    leftPadding = totalPadding / 2
+    rightPadding = totalPadding - leftPadding
+    return fillChar * leftPadding + self + fillChar * rightPadding
+end function
+
+GetSize = function(s, isLib)
+    sLib = 7100000
+    if isLib then sLib = 650000
+    num = 110000
+    num2 = sLib - num
+    num3 = 0.0
+    num4 = 1
+    for c in s.values
+        num3 = num3 + (c.code * num4)
+        num4 = num4 + 1
+    end for
+    num5 = num3 % 1000.0 / 1000.0
+    num6 = num + num2 * num5
+    num7 = num3 % 10.0
+    return num6 + num7
+end function
+// Can confirm if a file name has been renamed from its original size. 
+string.GetSize = function(isLib)
+    return GetSize(self, isLib)
+end function
+
+string.print = function
+    return self
+end function
+
+string.rjust = function(width, fillChar=" ")
+    if len(self) >= width then return self
+    padding = width - len(self)
+    return fillChar * padding + self
+end function
+string.ljust = function(width, fillChar=" ")
+    if len(self) >= width then return self
+    padding = width - len(self)
+    return self + fillChar * padding
+end function
+string.strip_tmp = function
+    return self.replace("<[^>]*>","")
+end function
+// Will remove leading and trailing whitespace from the string
+string.strip = function 
+    return self.replace("^\s+|\s+$", "")
+end function
+
+string.to_lines = function 
+    lines = []
+    current = ""
+    last_int = 0
+    for c in self 
+        if c.code == 10 then
+            lines.push(current)
+            current = ""
+        else if c.code == 13 then
+            lines.push(current)
+            current = ""
+        else if c.code == 110 and last_int == 92 then 
+            lines.push(current)
+            current = ""
+        else
+            current = current + c
+        end if
+        last_int = c.code
+
+    end for
+
+    if current != "" then
+        lines.push(current)
+    end if
+
+    return lines
+end function
+
+// will remove leading and trailing newlines from the string while preserving other whitespace ie. tabs and spaces
+string.undress = function 
+    return self.replace("^(?:\r?\n)+|(?:\r?\n)+$", "")
+end function
+
+// only supports A-Z a-z 0-9 and _ characters
+string.sanatize = function 
+    letter = self
+    t = {}
+    for c in letter 
+        t[c] = ""
+    end for 
+    return t.indexes.join("")
+end function
+//replaces all non exclutionPattern words in self to text 
+// this ?? cool | this is cool -> is 
+string.lazy_diffrence = function(text,exclutionPattern="??")
+    o = self
+    original = self 
+
+    max_self = len(self) - 1
+    max_text = len(text) - 1
+    o = o.split(" ")
+    t = text.split(" ")
+    out = []
+    
+    if not original.lazy_match(text,exclutionPattern) then 
+        print "failed match"
+        return self
+    end if 
+    if len(o) != len(t) then return text
+    while len(o) > 0 and len(t) > 0
+        source = o.pull
+        text = t.pull 
+        if source == exclutionPattern or text == exclutionPattern then 
+            if source == exclutionPattern then 
+                out.push(text)
+            else 
+                out.push(source)
+            end if 
+        end if 
+    end while 
+    return out.join(" ")
+end function
+
+
+//returns true if all non exclutionPattern words match in order
+string.lazy_match = function(text,exclutionPattern="??")
+    o = self
+    o = o.split(" ") 
+    t = text.split(" ")
+    max_self = len(o) - 1
+    max_text = len(t) - 1
+    if max_self != max_text then return false
+    while len(o) > 0 and len(t) > 0
+        source = o.pull
+        text = t.pull 
+        if source == exclutionPattern or text == exclutionPattern then continue
+        if source != text then return false
+    end while 
+    //for i in range(0,max_self)
+    //    print o[i] + " == " +exclutionPattern + " : " + (o[i] == exclutionPattern) 
+    //    if o[i] == exclutionPattern or t[i] == exclutionPattern then continue
+    //    print o[i] + " != " + t[i] + " : " + (o[i] != t[i])
+    //    if o[i] != t[i] then return false
+    //end for 
+    return true 
+end function
+
+lazy_match = function(text,pattern,exclutionPattern="??")
+    return pattern.lazy_match(text,exclutionPattern)
+end function
+string.shuffle = function(seed)
+    l = self.values
+        random = new Random
+        if seed == 0 then seed = round(rnd*2147483647)
+        random.init(seed)
+        // Create pairs of (element, random_key) for sorting
+        pairs = []
+        for item in l
+            pairs.push({"item": item, "key": random.Next(Random.MaxValue)})
+        end for
+
+        // Sort by key using bubble sort
+        //n = pairs.len
+        //for i in range(0, n - 2)
+        //    for j in range(0, n - i - 2)
+        //        if pairs[j].key > pairs[j + 1].key then
+        //            temp = pairs[j]
+        //            pairs[j] = pairs[j + 1]
+        //            pairs[j + 1] = temp
+        //        end if
+        //    end for
+        //end for
+
+        // Extract sorted items
+        //result = []
+        //for pair in pairs
+        //    result.push(pair.item)
+        //end for 
+        order = sort(pairs,"key")
+        result = []
+        for pair in order
+            result.push(pair.item)
+        end for 
+
+        return result.join("")
+end function
+
+// Returns a new string with
+string.boxify = function(padding=3,color="")
+    newstring = color + "╔"+"═"*(len(self)+padding*2)+"╗\n"
+    newstring = newstring + color + "║" + " "*padding + self + " "*padding + "║\n"
+    newstring = newstring + color + "╚"+"═"*(len(self)+padding*2)+"╝"
+    return newstring
+end function
+
+string.get_seed = function
+    return hash(self)
+end function
+
+string.starts_with = function(prefix)
+    return self[0:len(prefix)] == prefix
+end function
+
+
+string.ends_with = function(suffix)
+    return self[-len(suffix):] == suffix
+end function
+
+string.reverse = function 
+    s = []
+    for x in self
+        s.insert(0, x)
+    end for
+    return s.join("")
+end function
+
+// returs a hash of the string 
+get_seed = function(s)
+    return str(s).get_seed
+end function
+
+is_abs_path = function(x)
+    return (x.is_match("^(/[^/\0]+)+/?$") or x == "/")
+end function
+is_local_path = function(x)
+    return x.is_match("^(\.\/|\.\.\/)?(?:[\w\s.-]+\/)*[\w\s.-]+$")
+end function
+is_path = function(x)
+    return x.is_match("^(/[^/\0]+)+/?$") or x.is_match("^(\.\/|\.\.\/)?(?:[\w\s.-]+\/)*[\w\s.-]+$")
+end function
+
+is_valid_email = function(x)        
+    return x.is_match("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+end function
+is_valid_url = function(x)
+    return x.is_match("^www\.[a-zA-Z0-9-]+\.(com|org|net|info)$")
+end function
+/*
+    |=========================================================================|
+    |==|                        MAP    INTRINSICS                          |==|
+    |=========================================================================|
+*/
+//combine two maps 
+//items from map m will overwrite items in self if they have the same key
+map.length = function
+    return len(self.indexes)
+end function
+map.combine = function(m)
+    for item in m
+        self[item.key] = @item.value
+    end for
+    return self
+end function
+combine_maps = function(m1,m2)
+    return m1.combine(m2)
+end function
+map.print = function(indent=0)
+    out = ""
+    ind = indent * 2 
+    if self == {} or self == null then return "{}"  
+    if len(self) == 0 then return "{}"
+    if not self then return "{}"
+    bufffer = "| "
+    for item in self.indexes
+        if item == "__isa" then continue
+        if typeof(@self[item]) == "function" then 
+            //out = out +item.bold + " : function" + char(10)
+            continue
+        end if 
+        out = out + bufffer*indent 
+        if indent > 0 then out = out +"-"+ "-"*indent + "> "  else out = out + "> "
+        out = out + item.bold
+    
+
+        value = @self[item]
+
+        if value isa map then
+            if value == {} or value == null then     
+                out = out + " : { }" + char(10)
+            else
+                out = out + " : \n" + value.print(indent+1)
+            end if
+        else if value isa list then
+            out = out + value.print + char(10)
+        else if value isa string then
+            
+            if len(value) > 100 then
+                out = out + " : " + value[0:100] + "..." + char(10)
+            else if len(value) < 1 then
+                out = out + " : " + "null" + char(10)
+            else
+                out = out + " : " + value + char(10)
+            end if
+        else if value == null then
+
+            out = out + " : null" + char(10)
+        else
+            out = out + " : " + str(@value) + char(10)
+        end if
+        
+    end for
+    return out
+end function 
+map.print_tree = function(indent)
+        out = "<line-height=75%>"
+        for key in self.indexes
+            value = self[key]
+            if value == null then continue
+            br = "<"+"br" + ">"
+            if key != "devices" then out = out +indent + "<u>|+|  <nobr>" + key +"</nobr></u>" + br
+            if value isa map or value isa list then 
+                out = out + value.print_tree(indent + "  ")
+            else 
+                out = out + " : " + str(value) 
+            end if
+        end for
+        return out
+end function
+
+
+/*
+    |=========================================================================|
+    |==|                        LIST   INTRINSICS                          |==|
+    |=========================================================================|
+*/
+
+list.print = function
+    if self == null then return "[]"
+    if len(self.values) == 0 then return "[]"
+    return "["+self.values.join(", ")+"]"
+end function
+
+// Converts a list of characters to an array of their integer values
+list.num_array = function()
+    arr = []
+    for c in self
+        arr.push(c.to_int)
+    end for
+    return arr
+end function
+
+reverse = function(x)
+    temp = []
+    for i in x
+        temp.insert(0,i)
+    end for
+    return temp
+end function
+
+// Removes null, empty, or duplicate entries from a list
+list.sanatize = function
+    out = []
+    for each in self
+        if each != null and each != "" and out.indexOf(each)== null then out.push(each)
+    end for
+    return out
+end function
+
+
+// Removes specified values from the list 
+list.sterilize=function(values) 
+	for item in self
+		if values.indexOf(item) != null then self.remove(self.indexOf(item))
+	end for
+return self
+end function
+// Returns a new list containing only the elements that match the specified case
+list.match = function(case)
+	matched = []
+	for item in self
+		if item == null or item == "" and case != "" then continue 
+		if item.is_match(case) then matched.push(item)
+	end for 
+	return matched
+end function
+// Returns a new list containing only the elements that are exactly equal to the specified case
+list.compare = function(case)
+	matched = []
+	for item in self
+		if item == null or item == "" and case != "" then continue 
+		if item == case then matched.push(item)
+	end for 
+	return matched
+end function
+
+list.mean = function()
+    total = sum(self)
+    return total / self.len
+end function
+// Removes null, empty, or duplicate entries from a list
+// Dont give it a list or map. that would be silly.
+// @returns {list}
+
+list.length = function
+    return len(self)
+end function
+
+list.unique = function 
+    master = {}
+    for item in self
+        master[item] = null
+    end for
+    return master.indexes
+end function
+
+// Reverses the order of the elements in the list. 
+// returns the reversed list.
+
+list.reverse = function
+    ns = []
+    for i in self 
+        ns.insert(0, i)
+    end for
+    return ns
+end function

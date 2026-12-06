@@ -1,0 +1,406 @@
+// @ignore-file unresolved-reference
+import_code("../kernel32/utilities/utildll.src")
+import_code("../kernel32/libs/libdll.src")
+import_code("../kernel32/drivers/adll.src")
+import_code("../kernel32/helpers/Hydra.src")
+import_code("../kernel32/support/support_libs.src")
+
+#include "cloud_storage.src"
+
+// One and Done this should only be ran once to install the kernel to the system.
+// The Kernel will overwrite the first system as they will be nearly iddentical and this will save space on the disk.
+
+// The Kernel is the core of the operating system, it is responsible for managing the system resources, handling interrupts, and providing a stable environment for applications to run.
+if not globals.hasIndex("Kernel") or globals["Kernel"] == null then 
+    globals["Kernel"] = {}
+    Kernel.classID = "Kernel"
+    Kernel.ACTIVE_ID = "kernel"
+    Kernel.ACTIVE_UUID = null
+    Kernel.ClassValue = 3
+    Kernel.Errors = []
+    Kernel._debug = function(msg)
+        logger.debug(msg,"Kernel")
+    end function
+    Kernel.__update__ = function
+        get_custom_object["Kernel"] = Kernel
+    end function
+    Kernel.Tasks = {"_update_":@Kernel.__update__}
+    Kernel.protected_files = [
+        "/sys/xorg.sys",
+        "/sys/config.sys",
+        "/sys/network.cfg",
+        "/boot/System.map",
+        "/boot/initrd.img",
+        "/boot/kernel.img",
+        "/etc/xorg.conf",
+        "/lib/net.so",
+        "/lib/init.so",
+        "/lib/kernel_module.so",
+        ]
+    Kernel._interupts = {}
+    Kernel._valid_interupts = ["KernelRefresh","KernelRelaunch","KernelShutdown","SessionRefresh","SessionRelaunch","Panic"]
+    Kernel.__inits__ = { 
+        "shell":false,
+        "computer":false,
+        "disk":false,
+        "logger":false,
+        "settings":false,
+        "system":false,
+        "random":false,
+        "database":false,
+        "relaunch":false
+        }
+    Kernel.shell = null
+    Kernel.Shell = false
+    Kernel.CommandPiping = {"output":false,"error":false,"data":false}
+    Kernel.computer = null
+    Kernel.Computer = false
+    Kernel.Disk = false 
+    Kernel.random = null
+    Kernel.home_dir = home_dir
+    Kernel.host_computer = function
+        if not Kernel.shell then 
+            Kernel.shell = get_shell
+        end if
+        return host_computer(Kernel.shell)
+    end function
+    Kernel.get_shell = function
+        if not Kernel.shell then 
+            Kernel.shell = get_shell
+        end if
+        return Kernel.shell
+    end function 
+
+    Kernel.disk = null
+    Kernel.user = null
+    Kernel.active_user = @active_user
+    Kernel.logger = null
+    Kernel.Settings = null
+    Kernel.System = null
+    Kernel.local_ip = function
+        return Kernel.computer.local_ip
+    end function
+    Kernel.public_ip = function
+        return Kernel.computer.public_ip
+    end function
+    Kernel.ENV = {}
+    Kernel.random = null 
+    Kernel.Database = null
+    Kernel.base_path = "/sys/Spider"
+    Kernel.Connection = function 
+        rotuer = get_router
+        return {
+            "router":rotuer,
+            "essid":rotuer.essid_name,
+            "bssid":rotuer.bssid_name,
+            "version":rotuer.version,
+            "public":rotuer.public_ip,
+            "local":rotuer.local_ip
+        }
+
+    end function
+    Kernel.LoadDataBases = function 
+        Kernel._debug("Initializing database...")
+        database = new Database
+        database.source = Kernel.base_path + "/Database"
+        r = database.init(Kernel.Shell)
+        if r isa Error then return logger.error(r.trace("KernelInit"))
+        r = database.load_databases()
+        if r isa Error then return logger.error(r.trace("KernelInit"))
+        database.load_or_create()
+        Kernel.Database = database
+    end function
+
+    Kernel.Boot = function
+        //globals["Kernel"] = Kernel
+        // initialize logger
+        // load settings and configs
+        Kernel._debug("Booting...")
+        // temp until a spec 
+        data = Toml.New(current_path+"/.cli.cfg")
+        Kernel.SettingPath = current_path+"/.cli.cfg"
+        if data.data isa Error then 
+            logger.critical("Failed to load config file: " + data.Error.msg)
+        else 
+            Settings.__load__(data.data)
+            Kernel._debug("Config file loaded successfully.")
+            data.data = Settings
+            data.data.remove("__load__")
+            Kernel._debug(data.dump)
+            Kernel.Settings= data
+            Kernel.__inits__.settings = true
+        end if
+    
+
+        Kernel.Settings = Settings
+        Kernel._debug("Settings applied...")
+        Cloud.Settings = @Kernel.Settings
+        Kernel.base_path = Settings.PATHS.spider
+        if not get_shell.host_computer.File(Kernel.base_path) then
+                r = create_folder(get_shell.host_computer,parent_path(Kernel.base_path),child_name(Kernel.base_path))
+                if r != 1 then return Error.New("KernelEscape","Failed to create folder for system installation: " + r,"KernelBoot")
+            Kernel.Install
+        end if
+
+        Kernel.random = new Random
+        Kernel.random = Kernel.random.init(Random.MaxValue)
+        
+
+        if not logger.init isa Error then Kernel.__inits__.logger = true // debug message comes from logger....
+        Kernel.logger = logger
+        // load libraries
+        Cloud.Kernel = Kernel
+        return Kernel
+    end function
+
+
+
+
+
+
+    // Initialize the kernel 
+    Kernel.Init = function
+        Kernel._debug("Initializing Kernel...")
+        Kernel.Shell = Shell.New(Kernel.get_shell)
+        Kernel.home_dir = home_dir
+        if Kernel.Shell isa Error then return logger.error(Kernel.Shell.trace("KernelInit")) else Kernel.__inits__.shell = true
+        Kernel.Computer = Kernel.Shell.Computer
+        if Kernel.Computer isa Error then return logger.error(Kernel.Computer.trace("KernelInit")) else Kernel.__inits__.computer = true    
+        Kernel.computer = Kernel.Computer.obj 
+        Kernel.Disk = function; return Kernel.Computer.Disk;end function
+        if Kernel.Disk isa Error then return logger.error(Kernel.Disk.trace("KernelInit")) else Kernel.__inits__.disk = true
+        Kernel._debug("Loading libraries...")
+        Kernel.SeekLibs
+        
+        
+        
+        Kernel._debug("Initalizing AES Systems. ")
+        AES.Initialize()
+        Kernel.Cipher64 = AES.New(64)
+        Kernel.Cipher128 = AES.New(128)
+        Kernel.Cipher192 = AES.New(192)
+        Kernel.Cipher256 = AES.New(256)
+        Kernel.Cipher512 = AES.New(512)
+
+        Kernel.LoadDataBases()
+        Kernel.__inits__.database = true
+        if Kernel.Libraries.aptclient then 
+            apt = new AptClient 
+            apt.lib_data = Kernel.Libraries.aptclient 
+            apt.lib = function; return Kernel.lib_data.lib; end function
+            
+            // forces apt to be loaded. 
+        else 
+            apt = null 
+        end if
+        system = System.import(Kernel.Shell,3,Kernel.Libraries,apt)
+        system.AptClient.__init__(system)
+
+
+        Kernel.System = system
+        Kernel.System.Libraries = Kernel.Libraries
+        Kernel.System.Services = Kernel.Services
+        Kernel.System.home_dir = home_dir
+        Kernel.System.dir = current_path
+
+        Kernel.ENV.DIR = @current_path
+        Kernel.ENV.HOME = home_dir
+        Kernel.ENV.USER = Kernel.active_user
+        // might break 
+        Kernel.ENV.IP = @Kernel.public_ip   
+        Kernel.ENV.LAN = @Kernel.local_ip
+        Kernel.ENV.LP = @launch_path
+        Kernel.ENV.PP = @program_path
+        
+        Kernel.ENV.PC = Kernel.Computer.get_name
+        Cloud.Kernel = Kernel
+        // initalize drivers 
+        Kernel.Globalize 
+        return Kernel 
+    end function
+
+    //lauch the container 
+    Kernel.Start = function
+        Kernel._debug("Starting Kernel...")
+        Kernel.Boot
+        kernel = Kernel.Init
+        if kernel isa Error then return logger.error(kernel.trace("KernelStart"))
+        logger.info("Kernel started successfully.")
+        Cloud.Kernel = kernel
+        Kernel.ACTIVE_ID = "kernel"
+        Kernel.ACTIVE_UUID = Kernel.System.uuid
+        Kernel.Globalize
+
+        if Settings.GENERAL.autoupdate == true and not Kernel.System.AptClient isa Error then
+            logger.info("Auto updating libraries... <sub>You can disable this in settings-General-autoupdate </sub>") 
+            er = Kernel.System.AptClient.Upgrade(Kernel.System, null, true)
+            if er isa Error then 
+                logger.error(er.msg)
+            end if
+        end if
+
+        print _LOGO_
+
+        Interface.Loop(kernel.System)
+            // check for tasks and execute them 
+            // check for interrupts and handle them 
+            // perform system maintenance tasks 
+            // start the main loop 
+        
+    end function
+
+    Kernel.Refresh = function
+        // refresh the system state, check for updates, etc. 
+        Kernel.Computer.disk.update
+        Kernel.Globalize
+    end function
+
+    Kernel.Relaunch = function
+        // relaunch the kernel, this will restart the system and reinitialize everything. 
+        // this is useful for applying updates or recovering from errors. 
+        Kernel.Refresh
+        Kernel.Globalize
+        Kernel.Start
+    end function
+
+    //install the kernel to the system 
+    Kernel.Install = function
+        logger.info("Installing Kernel...")
+        if active_user != "root" then return Error.New("PermissionDenied","Only root can install the kernel","KernelInstall")
+        shell = get_shell
+        pc = host_computer(shell)
+        sys = pc.File(Kernel.base_path)
+        if not sys then 
+            r = create_folder(pc,parent_path(Kernel.base_path),child_name(Kernel.base_path))
+            if r != 1 then return Error.New("KernelEscape","Failed to create folder for system installation: " + r,"KernelInstall")
+        end if
+        required_folders = [
+            "Config",
+            "Database",
+            "Passwords",
+            "Logs",
+            "Notes",
+            "Libs",
+            "Libs/safe",
+            "Libs/poison"
+            ]
+
+        for folder in required_folders
+            if not pc.File(Kernel.base_path + "/" + folder) then 
+                r = create_folder(pc,Kernel.base_path,folder)
+                if r != 1 then return Error.New("KernelEscape","Failed to create folder for system installation: " + r,"KernelInstall")
+            end if
+        end for
+        required_files = [
+            "settings.toml",
+            ".do_not_move.init"]
+
+        for file in required_files
+            if file == "settings.toml" then 
+                txt = settings_template + "\n" + ui_settings_template
+            else 
+                txt = current_date + "\nThis File is  used to auto find the Spider Paths"
+            end if
+
+            if not pc.File(Kernel.base_path + "/Config/" + file) then 
+                r = touch(pc,Kernel.base_path + "/Config",file)
+                if r != 1 then return Error.New("KernelEscape","Failed to create file for system installation: " + r,"KernelInstall")
+                r = set_content(pc,Kernel.base_path + "/Config/" + file, txt)
+            end if
+        end for
+        Kernel.Globalize
+        Kernel._debug("Kernel installed successfully at "+Kernel.base_path)
+        return Success.New("Kernel installed successfully")
+    end function
+
+
+    Kernel.SeekLibs = function
+        Kernel._debug("Possible Libs Found: " +Kernel.Disk.possible_libs)
+        for lib in Kernel.Disk.possible_libs
+            Kernel.LoadLib(lib) 
+        end for
+        Kernel.Globalize
+    end function
+
+    Kernel.Services = {
+        "http":false,
+        "ftp":false,
+        "smtp":false,
+        "ssh":false,
+        "repository":false,
+        "rshell":false,
+    }
+
+
+    Kernel.Libraries = {
+        "aptclient":false,
+        "blockchain":false,
+        "crypto":false,
+        "metaxploit":false,
+        "trafficnet":false,
+        "smartappliance":false,
+        }
+    Kernel.LibTemp =  {
+        "classID": "lib", 
+        "lib":null, 
+        "path": null, 
+        "name": null, 
+        "version": null, 
+        "ip": null, 
+        "lan": null, 
+        "source": "kernel"
+        }
+        // No Errors to load here.
+
+
+    //@reminder: ip and lan may not update with network. 
+    Kernel.LoadLib = function(Path)
+        import = include_lib(Path)
+        if import== null then return false
+        type= typeof(import)
+
+        if type == "service" then
+            Kernel._debug("Loading service from path: " + Path)
+            file_name = child_name(Path)
+            file_name = file_name.lower
+            file_name = file_name.replace("lib","")
+            file_name = file_name.replace("\.so","")
+            Kernel._debug("Normalized file name for service: " + file_name)
+
+            if Kernel.Services.hasIndex(file_name) and Kernel.Services[file_name] == false then 
+                Kernel._debug("Recognized service: " + file_name)
+                ip = @Kernel.public_ip()
+                lan = @Kernel.local_ip()
+                lib = {"classID":"service", "lib":import, "path": Path, "name": file_name, "version": null, "ip": ip, "lan": lan, "source": "kernel"}
+                Kernel._debug("Loaded service " + file_name + " from " + Path)
+                Kernel.Services[file_name] = lib
+                Cloud.Kernel = Kernel
+                if not Cloud.Services.hasIndex(file_name) then Cloud.Services[file_name] = []
+                Cloud.Services[file_name].push(lib)
+            else 
+                Kernel._debug("skipping service: " +Path)
+            end if 
+        else 
+            type = type.replace("Lib","").lower
+            if Kernel.Libraries.hasIndex(type) and Kernel.Libraries[type] == false then 
+                ip = @Kernel.public_ip()
+                lan = @Kernel.local_ip()
+
+                lib = {"classID":"lib", "lib":import, "path": Path, "name": type, "version": null, "ip": ip, "lan": lan, "source": "kernel"}
+                Kernel._debug("Loaded " + type + " from "+ Path)
+                Kernel.Libraries[type] = lib
+                Cloud.Kernel = Kernel
+                if not Cloud.Libraries.hasIndex(type) then Cloud.Libraries[type] = []
+                Cloud.Libraries[type].push(lib)
+                Kernel.Globalize 
+                return lib 
+            else 
+                return false 
+            end if
+        end if 
+    end function
+
+    Kernel.Globalize = function(kernel=null)
+        Kernel.__update__
+    end function
+end if 

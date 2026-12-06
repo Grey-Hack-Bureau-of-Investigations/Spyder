@@ -1,0 +1,14 @@
+Success = {
+    "source":"Kernel",
+    "msg":"Operation completed successfully",
+    "classID":"Success"
+}
+Success.New = function(source,msg="Operation completed successfully")
+    return {
+        "source":source,
+        "msg":msg,
+        "classID":"Success",
+        "__isa":Success
+    }
+end function
+success=@Success.New

@@ -1,0 +1,68 @@
+TreeCMD = {
+    "name":"tree",
+    "alias":"fs",
+    "description":"Displays the directory structure in a tree format based on arguments.",
+    "usage":"tree [directory]",
+    "requirements":{"object":"file"},
+    "short_desc":"Displays the directory structure in a tree format.",
+    "args":[
+        Arg.New("directory","path").Alias("d").Info("The directory to display in a tree format.").Default("/"),
+        Kwarg.New("long","bool").Alias("l").Info("Display the tree in long format with detailed information.").Default(false),
+        Kwarg.New("sort","string").Alias("s").Info("Sort the tree by any of the listed columns."),
+        Kwarg.New("reverse","bool").Alias("Rs").Info("Reverse the sort order of the tree.").Default(false),
+        Kwarg.New("nocolor","bool","n").Info("Disable color output in the tree display.").Default(false),
+        Kwarg.New("trail","bool","t").Info("Display directories with a trailing slash. ex: /root/ ").Default(false),
+    ],
+}
+TreeCMD.__run__ = function(session,args)
+    dir = args.directory
+    to_format = []
+    seeker = session.disk.tree[1:]
+
+    for file in seeker
+        if is_match(escape(file.path),dir) then 
+            short = file.path
+            if args.trail and file.is_folder and file.path != "/" then 
+                short = short + "/"
+            end if
+            if not args.nocolor then
+                short = "<"+Settings.FILES[file.file_type]+">"+short
+            end if
+            if args.sort == "" then 
+                if args.long then 
+                    to_format.push([short,file.size_hr,file.owner,file.permissions].join(" "))
+                else 
+                    to_format.push(short)
+                end if
+            else
+                file["size"] = size(file.obj)
+                to_format.push(file)
+            end if
+        end if 
+    end for
+    file = null
+
+    to_out = ""
+    if args.sort != "" then 
+        logger.debug("Sorting tree by " + args.sort + " in " + ["normal","reversed"][args.reverse] + " order.", "TreeCMD")
+        for x in sort(to_format, args.sort, args.reverse)
+            short = x.path
+            if args.trail and x.is_folder and x.path != "/" then 
+                short = short + "/"
+            end if
+            if not args.nocolor then
+                short = "<"+Settings.FILES[x.file_type]+">"+short
+            end if
+            if args.long then 
+                to_out = to_out + [short,x.size_hr,x.owner,x.permissions].join(" ") + "\n"
+            else 
+                to_out = to_out + short + "\n"
+            end if
+        end for
+    else 
+        to_out = to_format.join("\n") 
+    end if
+
+    if args.long then to_out = format_columns(to_out)
+    return {"output": to_out,"data": to_format}
+end function

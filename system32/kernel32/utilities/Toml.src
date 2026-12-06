@@ -1,0 +1,109 @@
+
+child_name = function(path)
+    if path == "/" or path == "//" then return "/"
+    parts = path.split("\/")
+    return parts[-1]
+end function
+
+Toml = {}
+Toml.pc = null
+Toml.shell = null
+Toml.classID = "Toml" 
+Toml.data={}
+Toml.Error = null
+Toml.New = function(file_path,shell)
+    toml = new Toml
+    logger.debug("Loading TOML file at path: " + file_path, "Toml")
+    if shell == null then shell = Kernel.get_shell
+    toml.shell = shell 
+    toml.pc = toml.shell.host_computer
+    toml.path = file_path
+    toml.file = toml.pc.File(file_path)
+    if not toml.file then toml.file = toml.create_file(file_path)
+    if toml.file isa Error then return toml.file.trace("New")
+    toml.data = toml.load
+    return toml
+end function
+
+Toml.create_file = function(file_path)
+    toml = self
+    r = toml.pc.touch(parent_path(file_path),child_name(file_path))
+    if not r or r isa string then 
+        return Error.New(toml.classID,"Failed to create file at path " + file_path + " : "+ str(r),".create_file")
+    end if
+    toml.file = toml.pc.File(file_path)
+    if not toml.file then return Error.New(toml.classID,"File at given path " + file_path + " does not exist after creation.",".create_file") else return toml.file
+end function
+
+Toml.open = function(file)
+    toml = self.pc.File(file)
+    if not toml then self.Error = Error.New(self.classID,"File at given path " + file + " does not exist.",".open") else return toml
+    return self.Error
+end function 
+// {toml: File}
+// @description loads the content of the TOML file object and parses it into maps
+Toml.load = function()
+    self.data = {}
+    toml = self.file
+    if not toml then return Error.New("Type","Function Toml.load requires file object instead got null", "Toml.load")
+    content = toml.get_content
+    if not content isa string then return Error.New("Toml","Failed to read file content: " + content,"Toml.load") 
+    if content == null then return Error.New("Toml","File content is null","Toml.load")
+    tables = content.split(char(10))
+    working_dir = ""
+    for line in tables
+        if line.is_match("^\[\s*.*?\s*\]") then 
+            working_dir = line.replace("[\[\]]","").trim
+            self.data[working_dir]={}
+        else if line.indexOf(" = ") != null  then
+            info = line.split(" = ")
+            data = info[1]
+            data = data.replace("""","")
+            data=data.to_int
+            if data == "null" then data = null
+            if data == "true" then data = true
+            if data == "false" then data = false
+            self.data[working_dir][info[0]] = data
+        else 
+            continue
+        end if
+    end for
+    return self.data
+end function
+
+// toml: File | data: Map
+// Takes a File and a map and saves then output as such
+Toml.dump = function()
+    toml = self.file
+    data = self.data
+
+    if not toml then return Error.New("Type","Function Toml.dump requires file object instead got null", "Toml.dump")
+    output = ""
+    for info in data
+        if info.key[0] == "_" then continue 
+
+        output = output +"["+info.key+"]" + char(10)
+        for items in info.value
+            data = items.value 
+            if data == null then 
+                data = "null"
+            else if data == true then 
+                data = "true"
+            else if data == false then 
+                data = "false"
+            else 
+                data = str(data)
+            end if
+            
+            output = output + items.key + " = " + data  + char(10)
+        end for
+        output = output + char(10) + char(10)
+    end for
+
+    type = toml.set_content(output)
+    if type isa string then self.Error = Error.New("Toml",type,"dump")
+    if not type then self.Error = Error.New("Toml","Invalid Permissions","dump") 
+    if type == 1 then return success("Toml","File written successfully") else return self.Error
+end function
+
+//settings = Toml.load(current_path+"/.spfconfig")

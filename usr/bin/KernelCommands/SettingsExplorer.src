@@ -1,0 +1,14 @@
+import_code("../../apps/SettingsTUI.src")
+SettingsCMD = {
+    "name":"settings",
+    "description":"Explore and modify settings",
+    "usage":"settings",
+    "short_desc":"Modify settings quickly",
+    "args": [],
+    "alias":"sets"
+}
+SettingsCMD.__run__ = function(kernel,args)
+    app = SettingsApp.Init(Kernel, Kernel.Settings)
+    logger.debug("Launching Settings App", "SettingsCMD")
+    return {"output": app.run,"data":Kernel.Settings}
+end function

@@ -1,0 +1,50 @@
+// Command For returning a print out of the current system environment variables and their values.
+// Command.Data will return the literal environment variable map.
+// Command.Output will return a pretty printed version of the environment variables and their values.
+EnvCMD = {}
+EnvCMD.name = "env"
+EnvCMD.alias = "$"
+EnvCMD.description = "The Environment command is used to display the current system environment variables and their values. It can also be used to set or unset environment variables."
+EnvCMD.short_desc = "Display or set environment variables."
+EnvCMD.usage = "environment [options] [variable=value]"
+EnvCMD.args = [
+    Kwarg.New("list","bool","l").Description("Show all environment variables and their values.").Default(false),
+    Kwarg.New("set","string","s").Description("Set an environment variable.").Default(null),
+    Kwarg.New("delete","string","d").Description("Unset an environment variable.").Default(null),
+    Arg.New("value","string","v").Description("The value to set the environment variable to.").Required(false)
+    ]
+
+EnvCMD.__run__ = function(kernel,args)
+    output = ""
+    if not args.list and not args.set and not args.delete then 
+        return Error.New("InvalidArguments","No valid arguments provided. Use 'env --list' to see all environment variables or 'env --set <var=value>' to set a variable.","ENV_CMD")
+    end if
+    if args.set and not args.value then 
+        return Error.New("MissingValue","No value provided for environment variable.","ENV_CMD")
+    end if
+
+    if args.list then 
+        output = "<"+Settings.OUTPUT.header + "><b>Kernel Environment Variables:\n"
+        format = {}
+        for t in kernel.ENV
+            format[t.key] = @t.value
+        end for
+        output += Utilities.table_print(format, ":") + "\n" 
+    end if 
+    if args.set then 
+        if args.value == null then 
+            return Error.New("MissingValue","No value provided for environment variable.","ENV_CMD")
+        end if
+        kernel.ENV[args.set] = args.value
+        output += "Environment variable '" + args.set + "' set to '" + args.value + "'.\n"
+    //@error this could cause a type error. 
+    else if args.delete then
+        if not kernel.ENV.hasIndex(args.delete) then 
+            return Error.New("VariableNotFound","Environment variable '" + args.delete + "' not found.","ENV_CMD")
+        end if
+        success = remove(kernel.ENV, args.delete)
+        output += "Environment variable '" + args.delete + "' " + success + "\n"
+    end if
+    
+    return {"output":output,"data":kernel.ENV}
+end function

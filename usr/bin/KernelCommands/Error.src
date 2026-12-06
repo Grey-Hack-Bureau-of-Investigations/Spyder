@@ -1,0 +1,49 @@
+ErrorCMD = {}
+ErrorCMD.name = "error"
+ErrorCMD.alias = "err"
+ErrorCMD.description = "The Error command is used to display the current system errors and their details."
+ErrorCMD.short_desc = "Display system errors."
+ErrorCMD.usage = "error [options]"
+ErrorCMD.args = [
+    Kwarg.New("list","bool","l").Description("Show all system errors and their details."),
+    Kwarg.New("id","number","i").Description("The ID of the error to display details for."),
+    Kwarg.New("details","bool","d").Description("Show detailed information for error(s)."),
+    ]
+
+ErrorCMD.__run__ = function(session,args)
+    if not Kernel.hasIndex("Errors") then
+        return {"output":"Errors not found in session.","data":[]}
+    end if
+    if len(Kernel.Errors) == 0 then 
+        return {"output":"No errors found.","data":[]}
+    end if
+
+    if args.details == "" then args.details = 0 
+
+    if args.list then
+        logger.debug("Listing system errors.", "ErrorCMD")
+        output = "System Errors:\n"
+        errs = [] + Kernel.Errors
+        idx = 0 
+        while len(errs) > 0
+            err = errs.pull()
+            if not err isa Error then continue
+            output = output + "[" + idx + "] <" + [Kernel.Settings.LOGGER.error + ">" + err.source,err.message,err.type].join(" / ") + ["","\nStack: "+err.callback][args.details] + "\n"
+            idx = idx + 1
+        end while
+        return {"output":output,"data":Kernel.Errors}
+    else if args.id != "" then
+        logger.debug("Fetching details for error ID: " + args.id, "ErrorCMD")
+        args.id = val(args.id)
+        if args.id < 0 or args.id >= Kernel.Errors.len then 
+            return Error.New("InvalidArgument","The provided error ID is out of range.","error")
+        end if
+        err = Kernel.Errors[args.id]
+        output = "Error Details:\nSource: " + err.source + "\nType: " + err.type + "\nMessage: " + err.message + "\nStack Trace: " + err.callback
+        return {"output":output,"data":err}
+     else 
+        return Error.New("InvalidArguments","No valid arguments provided.","error")
+    end if
+end function 
+
+// ERROR: Errors not found in map 

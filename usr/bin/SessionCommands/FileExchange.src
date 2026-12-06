@@ -1,0 +1,104 @@
+// @ignore-file unresolved-reference
+UploadCMD = {
+    "name": "upload",
+    "alias": "put",
+    "description": "Upload a file to a specified remote system that you have a shell on from the current session",
+    "usage": "upload <source> <destination> -i <session_ID> ",
+    "category": "session",
+    "short_desc": "Upload a file to the remote system",
+    "requires":{"ClassValue":1.5}
+}
+UploadCMD.args = [
+    Arg.New("source_path","path").Alias("-s").Info("the source file to be uploaded from the current system").Required,
+    Arg.New("destination_path","path").Alias("-d").Info("the destination path on the remote system - default is /root/Downloads").Required.Default("/root/Downloads"),
+    Kwarg.New("name","string").Alias("-n").Info("The name of the new file").Default(""),
+    Kwarg.New("sessionID","string",).Alias("-i").Info("(uuid is safer) The session ID for the remote system the file will be uploaded to"),
+    Kwarg.New("sessionUUID","string").Alias("-u").Info("(safer) The session UUID for the remote system the file will be uploaded to"),
+]
+UploadCMD.__run__ = function(system, args)
+    target_id = val(args.sessionID)
+    target_uuid = args.sessionUUID
+    if target_id == "" and target_uuid == "" then
+        return Error.New("InputError","No session specified","UploadCMD")
+    end if
+    
+    source_path = args.source_path
+    destination_path = args.destination_path
+    file_name = args.name
+
+    if file_name == "" then
+        file_name = child_name(source_path)
+    end if 
+
+    sessions = Cloud.Sessions
+
+    if target_uuid != "" then
+        target_session = sessions[target_uuid]
+    else if target_id != "" then
+        if len(sessions.indexes) < target_id then
+            return Error.New("InputError","Invalid session ID","UploadCMD")
+        end if
+        target_session = sessions.values[target_id]
+    end if
+
+    if target_session.ClassValue <= 1 then 
+        return Error.New("PermissionError","Insufficient object on the target session","UploadCMD")
+    end if
+
+    er = system.Shell.upload(source_path,destination_path,target_session.Shell.obj)
+    if er isa Error then
+        return er.trace("UploadCMD")
+    end if
+    return {"output": "File uploaded successfully", "data": {"source": source_path, "destination": destination_path, "file_name": file_name}}
+end function
+
+DownloadCMD = {
+    "name": "download",
+    "alias": "get",
+    "description": "Download a file from a specified remote system that you have a shell on.",
+    "usage": "download <source> -i <session_ID> <destination>",
+    "category": "session",
+    "short_desc": "Download a file from the remote system",
+    "requires":{"ClassValue":1.5}
+}
+DownloadCMD.args = [
+    Arg.New("source_path","path").Alias("-s").Info("the source file to be downloaded from the remote system").Required,
+    Arg.New("destination_path","path").Alias("-d").Info("the destination path on the current system - default is /root/Downloads").Required.Default("/root/Downloads"),
+    Kwarg.New("name","string").Alias("-n").Info("The name of the new file").Default(""),
+    Kwarg.New("sessionID","string",).Alias("-i").Info("(uuid is safer) The session ID for the remote system the file will be downloaded from"),
+    Kwarg.New("sessionUUID","string").Alias("-u").Info("(safer) The session UUID for the remote system the file will be downloaded from"),
+]
+DownloadCMD.__run__ = function(system, args)
+    target_id = val(args.sessionID)
+    target_uuid = args.sessionUUID
+    if target_id == null and not target_uuid then
+        return Error.New("InputError","No session specified","DownloadCMD")
+    end if
+    
+    source_path = args.source_path
+    destination_path = args.destination_path
+    file_name = args.name
+
+    if file_name == "" then
+        file_name = child_name(source_path)
+    end if 
+    sessions = Cloud.Sessions
+    if target_uuid then
+        target_session = sessions[target_uuid]
+    else if  target_id != null or target_id != "" then
+        if len(sessions.indexes) < target_id then
+            return Error.New("InputError","Invalid session ID","DownloadCMD")
+        end if
+        target_session = sessions.values[target_id]
+    end if
+
+    if target_session.ClassValue <= 1 then 
+        return Error.New("PermissionError","Insufficient object on the target session","DownloadCMD")
+    end if
+
+    er = system.Shell.download(source_path,destination_path,target_session.Shell.obj)
+    if er isa Error then
+        return er.trace("DownloadCMD")
+    end if
+    return {"output": "File downloaded successfully", "data": {"source": source_path, "destination": destination_path, "file_name": file_name}}
+end function

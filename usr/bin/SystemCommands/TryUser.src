@@ -1,0 +1,38 @@
+// @ignore-file unresolved-reference
+TryUserCMD = {
+    "name": "tryuser",
+    "description": "Attempts to switch to a different user.",
+    "short_desc": "Switch user",
+    "alias": "su",
+    "usage": "tryuser <username> [--password <password>]",
+    "class": "SystemCommands",
+    "args":[
+        Arg.New("username","string","u").Description("The username to switch to.").Required,
+        Kwarg.New("password","string","p").Description("The password for the user."),
+    ],
+    "requires":{"ClassValue":1.5}
+}
+TryUserCMD.__run__ = function(session,args)
+    username = args.username
+    password = args.password
+    if username == "" or username == null then 
+        return Error.New("InputError","Username cannot be empty.","TryUserCMD")
+    end if
+    if password == "" or password == null then 
+        password = Interface.password_input("Enter password for user "+username)
+    end if
+    if not session.hasIndex("Shell") then return Error.New("SessionError","No shell available in session.","TryUserCMD")
+    shell = session.Shell.tryuser(username,password)
+    if shell isa Error then return shell.trace("TryUserCMD")
+    if shell == false then return Error.New("AuthenticationError","Failed to switch to user "+username,"TryUserCMD")
+    sys = System.import(Shell.New(shell))
+    if sys isa Error then return sys.trace("TryUserCMD") 
+    Cloud.ActiveSession = sys
+    Cloud.ActiveSystem = sys
+    out = sys.id+" ("+sys.uuid+")"
+
+    // Have the system.shell do an rce for get_shell(user,password) and if it is successful,
+    // add the new user as a system and switch to it 
+
+    return {"output":"Switched to user "+username + " " + out,"data":sys,"update":true}
+end function

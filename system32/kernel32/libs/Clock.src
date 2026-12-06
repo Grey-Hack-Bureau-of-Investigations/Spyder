@@ -1,0 +1,282 @@
+// returns the current time in seconds since 1/1/2000, used for various time tracking purposes in scripts and exploits.
+// @returns {number}
+Grey_Time = function
+    Month = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]
+	Month_days = [31,28,31,30,31,30,31,31,30,31,30,31]
+    //"09/Jan/2000 - 11:12"
+    data = str(current_date).split(" - ")
+    date = str(data[0]).split("/")
+    mon = date[1]
+    day = date[0]
+    year = date[2]
+    dtime = str(data[1]).split(":")
+    hour = dtime[0]
+	min = dtime[1]
+    grey = 0 
+    if year > 2000 then 
+        grey = grey + (val(year)-2000)*31536000
+    end if
+    	
+    month = indexOf(Month,mon)+1 
+	if month > 1 then 
+    	for months in range(1, month)
+        	days = Month_days[months-1]
+        	if months == 2 and (val(year)%4 == 0 and (val(year)%100 != 0 or val(year)%400 == 0)) then days = 29
+        	grey = grey + (days * 86400)
+    	end for
+	else 
+		grey = grey + (val(day) * 86400)
+	end if 
+    grey = grey + val(hour) + val(min)*60
+    return grey 
+end function
+
+// Zero Day Counter and Clock API for tracking time until next 0day and for general time tracking in scripts and exploits.
+// Credit to Jomket and JessaTehCrow & Crowsploit 
+months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]
+days = [31,28,31,30,31,30,31,31,30,31,30,31]
+    get_month = function(month, year)
+        return days[months.indexOf(month)] + (month == "Feb" and year%4==0)
+    end function
+
+    minutes_to_irl_seconds = function(mins)
+        return mins*(60/14)
+    end function
+
+    seconds_to_human_readable = function(secs)
+        days_until = floor(secs/3600/24)
+        hours_until = floor(secs/3600)%24
+        minutes_until = floor((secs/60))%60
+        seconds_until = floor(secs)%60
+
+        return {
+            "days":days_until,
+            "hours":hours_until,
+            "minutes":minutes_until,
+            "seconds":seconds_until
+        }
+    end function
+
+    get_next_0day_minutes = function(min, hour, day, month, year)
+        month_index = months.indexOf(month)+1
+        days_remaining = get_month(month) - day
+
+        if month_index%2 == 0 then 
+            days_remaining = days_remaining + get_month(months[month_index%len(months)])
+        end if
+
+        hours_remaining = 23-hour%24
+        minutes_remaining = 60-min
+        
+        hours_remaining =  hours_remaining + days_remaining*24
+        minutes_remaining = minutes_remaining + hours_remaining*60
+
+        return minutes_remaining
+    end function
+
+    parse_date = function(raw_date)
+        sep = raw_date.split("-")
+
+        time_string = sep[1].trim
+        date_string = sep[0].trim
+
+        hour = time_string.split(":")[0].to_int
+        min = time_string.split(":")[1].to_int
+
+        day = date_string.split("/")[0].to_int
+        month = date_string.split("/")[1]
+        year = date_string.split("/")[2].to_int
+        
+        return {
+            "day":day,
+            "month":month,
+            "year":year,
+            "hour":hour,
+            "min":min
+        }
+    end function 
+    // @returns {map: <days, hours, minutes, seconds>}
+    calculate_0day = function(raw_date)
+        date = parse_date(raw_date)
+        minutes = get_next_0day_minutes(date.min, date.hour, date.day, date.month, date.year)
+        return seconds_to_human_readable(minutes_to_irl_seconds(minutes))
+    end function
+
+    // @returns {map: <days, hours, minutes, seconds>} or false if not active 
+    remaining_0day = function(raw_date)
+        date = parse_date(raw_date)
+        month_index = months.indexOf(date.month) + 1
+        if month_index % 2 != 0 then return 0
+        if date.day >= 15 then return 0
+        remaining_days = 14-date.day
+        remaining_hours = 24-date.hour + (remaining_days*24)
+        remaining_minutes = 60-date.min + (remaining_hours*60)
+        seconds = minutes_to_irl_seconds(remaining_minutes)
+        readable = seconds_to_human_readable(seconds)
+        return readable
+    end function
+
+DateTime = {}
+    // returns a map with the current date and time broken down into day, month, year, hour, and minute. If a date string is provided, it will parse that instead. The date string should be in the format "DD/MM/YYYY - HH:MM"
+    //@returns {map}
+    DateTime.get_time = function(t=null)
+        if t == null then t = current_date
+        s = t.split(" - ")
+        _date = s[0]
+        _d = _date.split("\/")
+        d = to_int(_d[0])
+        m = indexOf(Month,_d[1])+1
+        y = to_int(_d[2])
+        _time = s[1]
+        _t = _time.split(":")
+        hr = to_int(_t[0])
+        min = to_int(_t[1])
+        return {"day":d,"month":m,"year":y,"hour":hr,"minute":min}
+    end function
+
+    DateTime.format = function(format,dt=null)
+        if dt == null then dt = DateTime.get_time
+        if dt isa string then dt = DateTime.get_time(dt)
+        out = format.replace("DD",str(dt.day))
+        out = out.replace("MM",str(dt.month))
+        out = out.replace("YYYY",str(dt.year))
+        out = out.replace("YY",str(dt.year)[-2:])
+        out = out.replace("hh",str(dt.hour))
+        out = out.replace("mm",str(dt.minute))
+        return out
+    end function
+    DateTime.is_leap_year = function(year)
+        if (year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)) then return 1 else return 0
+    end function
+    DateTime.date = function(dt=null)
+        if dt == null then dt = DateTime.get_time()
+        return str(dt.day)+"/"+str(dt.month)+"/"+str(dt.year)
+    end function
+    DateTime.strftime = function(seconds)
+        seconds = round(seconds)
+        if seconds >= 3600 then hour = floor(seconds / 3600) else hour = 0
+        if (seconds % 3600) > 60 then minutes = round((seconds % 3600) / 60) else minutes = 0
+        seconds = seconds % 60
+        if hour < 10 then hour = "0" + str(hour)    
+        if minutes < 10 then minutes = "0" + str(minutes)
+        if seconds < 10 then seconds = "0" + str(seconds)
+        format = [hour,minutes,seconds].join(":") + "<sub>sec"
+        return format
+    end function
+
+Clock = {}
+    Clock.trackers = {}
+    Clock.threads = []
+    Clock.init = function
+        Clock.tick = time
+    end function
+
+    Clock.start = function
+        start_time = time
+        uuid = to_int(start_time).to_hex
+        Clock.trackers[uuid] = {"start":start_time,"end":null,"elapsed":null,"thread":null,"interval":10,"last_tick":0}
+        return uuid
+    end function
+
+    Clock.stop = function(uuid)
+        end_time = time
+        if not Clock.trackers.hasIndex(uuid) then return false 
+        elapsed = end_time - Clock.trackers[uuid]["start"]
+        Clock.trackers[uuid]["end"] = end_time
+        Clock.trackers[uuid]["elapsed"] = elapsed
+        clock = Clock.trackers[uuid]
+        clock.uuid = uuid
+        Clock.threads.remove(uuid)
+        return clock
+    end function
+
+    Clock.time_elapsed = function(uuid)
+        if not Clock.trackers.hasIndex(uuid) then return  false 
+        clock = Clock.trackers[uuid]
+        if clock["elapsed"] != null then return clock["elapsed"]
+        elapsed = time - clock["start"]
+        Clock.trackers[uuid]["elapsed"] = elapsed
+        return elapsed
+    end function
+
+    Clock.is_running = function(uuid)
+        if not Clock.trackers.hasIndex(uuid) then return false 
+        clock = Clock.trackers[uuid]
+        if clock["end"] == null then return true else return false
+    end function
+
+    Clock.add_thread = function(func, interval, args=[])
+        uudi = self.start
+        clock = Clock.trackers[uudi]
+        clock.uuid = uudi
+        clock.interval = interval
+        clock.thread = func(args)
+        Clock.trackers[uudi] = clock.thread
+        Clock.threads.push(uudi)
+        return uudi
+    end function
+
+    Clock.update = function
+        for uuid in Clock.threads
+            clock = Clock.trackers[uuid]
+            if time - clock["last_tick"] >= clock["interval"] then
+                clock["last_tick"] = time
+                clock["thread"]
+            end if
+        end for
+        return true
+    end function
+
+
+ZdayCounter = {}
+    ZdayCounter.months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]
+    ZdayCounter.days = [31,28,31,30,31,30,31,31,30,31,30,31]
+    ZdayCounter.get_month = function(month, year)
+        return self.days[slef.months.indexOf(month)] + (month == "Feb" and year%4==0)
+    end function
+    ZdayCounter.get_next_0day_seconds = function(min, hour, day, month, year)
+        month_index = self.months.indexOf(month)+1
+        days_remaining = self.get_month(month) - day
+        if month_index%2 == 0 then 
+            days_remaining = days_remaining + self.get_month(self.months[month_index%len(self.months)])
+        end if
+        hours_remaining = 23-hour%24
+        minutes_remaining = 60-min
+        hours_remaining =  hours_remaining + days_remaining*24
+        minutes_remaining = minutes_remaining + hours_remaining*60
+        seconds_remaining = minutes_remaining * 4.285714285714286 
+        return seconds_remaining
+    end function
+    ZdayCounter.calculate_0day = function(raw_date)
+        sep = raw_date.split("-")
+        time_string = sep[1].trim
+        date_string = sep[0].trim
+        hour = time_string.split(":")[0].to_int
+        min = time_string.split(":")[1].to_int
+        day = date_string.split("/")[0].to_int
+        month = date_string.split("/")[1]
+        year = date_string.split("/")[2].to_int
+        seconds_until = get_next_0day_seconds(min, hour, day, month, year)
+        days_until = floor(seconds_until/3600/24)
+        hours_until = floor(seconds_until/3600)%24
+        minutes_until = floor((seconds_until/60))%60
+        seconds_until = floor(seconds_until)%60
+        return {
+            "days":days_until,
+            "hours":hours_until,
+            "minutes":minutes_until,
+            "seconds":seconds_until
+        }
+    end function
+    // Returns map with days, hours, minutes, seconds until next 0day
+    ZdayCounter.get_zday_count = function 
+        return @self.calculate_0day(current_date)
+    end function
+    ZdayCounter.output_zday_count = function
+        u = self.calculate_0day(current_date)
+        print("<#fc0>0day Countdown", true)
+        print("<#f0c>Days    <#888>: <#0cf>"+ u.days)
+        print("<#f0c>Hours   <#888>: <#0cf>"+ u.hours)
+        print("<#f0c>Minutes <#888>: <#0cf>"+ u.minutes)
+        print("<#f0c>Seconds <#888>: <#0cf>"+ u.seconds)
+    end function

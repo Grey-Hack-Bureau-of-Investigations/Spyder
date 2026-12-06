@@ -1,0 +1,38 @@
+MaxValue = 2147483647
+MinValue = -2147483648
+ShuffleUUIDGEN = function(seed)
+    m = "abcdefghijklmnopqrstuvwxyz"
+    m = m + "0123456789"
+	iterRate = floor((rnd(seed)+2) * (3*len(m)+1))
+	seed = floor((seed*2346+MinValue) % MaxValue)
+	x = m
+	f = {}
+	for i in range(0,iterRate)
+		idx = i%(len(x)-1)
+		mv = x[idx]
+		new_pos = ceil(rnd(seed)*len(x)-1)%len(x)-1
+		seed = floor((seed*2346) % MaxValue)
+		f[new_pos] = mv 
+	end for
+	r = {}
+	for i in f.values 
+		r[i] = 0
+	end for
+	r = r.indexes.join("") 
+	for s in m 
+		if not r.indexOf(s) then 
+			r = r + s
+		end if
+	end for
+	return r
+end function
+
+// given a seed and text value return a unique 10 char string for use as a unique identifier. If you get a colltion change the max value
+UuidGenerator = function(seed,va,max_len=10)
+	seed = floor(seed)
+    for s in va
+        seed = (seed + char(s) % MaxValue)
+    end for
+    s =	ShuffleUUIDGEN(seed)
+    return s[1:max_len]
+end function

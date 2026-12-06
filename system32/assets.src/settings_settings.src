@@ -1,0 +1,12 @@
+
+program_settings_template  =  "
+// This file will be encrypted once an encryptionKey is set.
+// The program will then require a password to run and load these settigns.
+// that password will be set via the filepassword
+
+[GENERAL]
+autoupdate = true
+autoproxy = false
+
+// note: ./path refers uses spider as the working dir. 
+"

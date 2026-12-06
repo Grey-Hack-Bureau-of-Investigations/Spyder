@@ -1,0 +1,292 @@
+//Ip class 
+    // By Minus 20260126
+#include "IpGen.src"
+#include "WordGen.src"
+#include "../../assets.src/passlist.src"
+
+/// INEFFECTIVE AS OF 11 NOV 2026
+
+Hydra = {}
+    Hydra.database = []
+    Hydra.known = ""
+    Hydra.version ="v1.0.3"
+    Hydra.rolls = 0
+    Hydra.iter = 0
+    Hydra.max_time = 45 //60==1 min
+    Hydra.limit = 100000
+    Hydra.output = []
+    Hydra.tries = 0
+    Hydra.Ml = null
+    Hydra.testing = false
+    Hydra.random = null
+    Hydra.success = false
+    Hydra.start_time = 0
+    Hydra.seed = null
+    Hydra.mail = false
+    Hydra.service = false
+    Hydra.brute = false
+    Hydra.markovWords = null
+    Hydra.initialized = false
+    
+    Hydra.initRandom = function
+        self.random = new Random
+        self.random.init(self.seed)
+        end function
+    Hydra.get_database = function
+        self.database = passwords
+    end function
+
+    Hydra._debug = function(msg)
+        logger.debug(msg, "Hydra")
+    end function
+
+    Hydra.success_print = function(password)
+        text = " \n<b>Password: </b>" + password+"\n"
+        self._debug(text + "<b>Attempts:</b> "+self.tries+"\n"+floor(time - self.start_time)+" seconds")
+        self.output.push(text)
+        return text 
+    end function
+
+    Hydra.TestWifi = function(password,r=false) 
+        essid = self.TestCases.Wifi.essid
+        bssid = self.TestCases.Wifi.bssid
+        pc = self.TestCases.Wifi.pc
+        con = connect_wifi(pc,"wlan0",essid,bssid,password)
+        if con isa string and is_match(con,"wait") then 
+            self._debug("Waiting for WIFI connection: "+con)
+            wait(2)
+            return self.TestWifi(password,r)
+        end if
+        if con == 1 then
+            self.output.push(password + " is valid for " + essid)
+            return password 
+        else
+            if not r then self.TestWifi(password.lower,1)
+        end if
+        return false
+    end function
+
+    Hydra.TestEmail = function(password,r=false) 
+        mail = mail_login(self.known, password)
+        if typeof(mail) == "MetaMail" then
+            self.output.push(password + " is valid for " + self.known)
+        else
+            if not r then self.TestEmail(password.lower,1)
+        end if
+        return false
+    end function
+    Hydra.test_seed = function(ip)
+        who = whois(ip)
+        domain = IpGenerator.init(ip).name
+        if who.is_match(domain) then return true else return false
+    end function
+    
+    Hydra.TestWord = function(testWord)
+        if testWord == self.known then return self.success_print(testWord)
+        if testWord.lower == self.known.lower then return self.success_print(testWord.lower)
+        return false
+    end function
+    Hydra.TestHash = function(testHash)
+        target = self.TestCases.SeededHash.hash
+        if md5(testHash) == target then return self.success_print(testHash)
+        if md5(testHash.lower) == target then return self.success_print(testHash.lower)
+        return false
+    end function
+
+    // used for cracking a map of password hashes 
+    // source = {passwordhash: false|string} 
+    Hydra.TestMap = function(testString)
+        if self.tries == 0 then 
+            self._debug("Starting TestMap: " + str(self.TestCases.RefMap.to_crack) + "\n First try: "+ testString)
+        end if 
+        if not self.tries % 2000 then 
+            self._debug("TestMap progress: " + str(self.tries)+"/"+ self.limit )
+            self._debug("Cracked: "+sum(self.TestCases.RefMap.to_crack.values) + " | " + len(self.TestCases.RefMap.to_crack))
+        end if
+        source = self.TestCases.RefMap.to_crack
+        dest = self.TestCases.RefMap.cracked
+        test = md5(testString)
+        low_test = md5(testString.lower)
+         if source.hasIndex(test) and not dest.hasIndex(test) then 
+            self.TestCases.RefMap.cracked[test] = testString
+            self.TestCases.RefMap.to_crack[test] = true 
+            d =test + " : " + testString + " " + str(sum(self.TestCases.RefMap.to_crack.values)) + "/" + str(len(self.TestCases.RefMap.to_crack))
+            self.success = true 
+            //Io.stdout(self.TestCases.RefMap.source[test].values.join(": "+testString+"\n") + ": " + testString + "\n")
+            logger.info(d)
+         else if source.hasIndex(low_test) and not dest.hasIndex(low_test) then 
+            //hash == string 
+            testString = testString.lower
+            
+            self.TestCases.RefMap.cracked[low_test] = testString
+            self.TestCases.RefMap.to_crack[low_test] = true 
+            d =low_test + " : " + testString + " " + str(sum(self.TestCases.RefMap.to_crack.values)) + "/" + str(len(self.TestCases.RefMap.to_crack))
+            self.success = true 
+            //Io.stdout(self.TestCases.RefMap.source[low_test].values.join(": "+testString+"\n")+ ": " + testString + "\n")
+            logger.info(d)
+         end if
+
+         if sum(self.TestCases.RefMap.to_crack.values) == len(self.TestCases.RefMap.to_crack.indexes) then 
+            self.output.push("All hashes cracked")
+            return ("All hashes cracked")
+         end if
+         return false
+    end function
+
+    // Alternatively we just return the shell in the GCO
+    // r is for retry with lower flag, dont manually call this with r=true
+    Hydra.TestShell = function(shellPassword,r=false)
+        shell = get_shell(self.TestCases.Shell.user,shellPassword)
+        if shell != null then 
+            self.TestCases.Shell.password = shellPassword
+            self.TestCases.Shell.shell = shell
+            self.success_print(shellPassword)
+            if self.TestCases.Shell.set_gco then 
+                get_custom_object.__hydra__ = self.TestCases.Shell
+                exit("Password: "+shellPassword)
+            end if
+        end if
+        if not r then return self.TestShell(shellPassword.lower,1) else return false
+    end function
+
+    Hydra.generated_passwords = []
+
+    Hydra.generate = function
+        self.iter = self.iter + 1
+        return self.markovWords.NextName(self.random).replace("('|-)","")
+    end function
+    
+    Hydra.screen ="
+    <align=center>GBI Tools</align>
+    
+    <align=center>Hydra - {~version~}</align>
+              Elapsed Time: {~elapsed~}sec
+       Attempts per Second: {~attempts~}
+    Target: {~email~}
+    {~progress~}
+
+    {~output~}
+
+    ".replace("{~version~}", Hydra.version)
+
+    Hydra.progress_bar_1 = function(percent,max=100,fillChar="<color=#007a10>/", emptyChar=" ")
+        if percent < 0 then percent = 0
+        if percent > max then percent = max
+        length = 100
+        filled = floor(length * percent / max)
+        empty = length - filled
+        percent = str(percent / max * 100)[0:4]
+        return "<cspace=-0.45em><mark=#00ff00f9>" + fillChar * filled +"</mark><mark=#022207>"+ emptyChar * empty + "</mark></cspace> (" + percent + "%)"
+    end function
+
+    Hydra.Options = "
+        <b>Brute Force Options</b>
+        <i>NuroBox's not supported</i>
+    1.  Shell
+    2.  Email
+    3.  Service (SSH/FTP)
+    4.  Seeded Hash (MD5)
+    5.  Unknown Seed Hash (MD5)
+    6.  Passwords only (just generate passwords without testing)
+
+Option: "
+    Hydra.TestCases = {
+        "Shell":{"user":"root","pass":null,"shell":null,"set_gco":false},
+        "Email":{"email":null,"pass":null},
+        "Service":{"ip":null,"port":null,"user":null,"pass":null},
+        "SeededHash":{"hash":null,"ip":null},
+        "UnknownSeedHash":{"hash":null},
+        "Passwordsonly":{"max":10000,"generated":[]},
+        "Wifi":{"essid":null,"bssid":null,"pass":null,"pc":null},
+        // {password:false} 
+        // on crack: password: string 
+        "RefMap":{
+            "to_crack":{},
+            "cracked":{},
+            "source":{}// Intended to store the original unhashed passwords for reference and testing ie. Ie: md5(password):[accounts that use this password]
+        }
+    }
+
+
+    Hydra.init = function(ip=null)
+        test = new Hydra
+        self._debug("Initializing Hydra...")
+        test.get_database
+        self._debug("Loaded " + test.database.len + " passwords into database.")
+        test.tries = 0
+        if test.test_seed(ip) == false then print "<b>Warning:</b> Seed failed accuracy check. Global Seed could be wrong".color("red")
+        self._debug("Hydra initializing with ip: " + ip)
+        test.seed = IpGenerator.init(ip).seed
+        test.initRandom
+        self._debug("Hydra random initalized")
+        self._debug("Initializing Markov Name Generator")
+        test.markovWords = new MarkovNameGenerator
+        test.markovWords.init(test.database, 3, 3)
+        self._debug("Markov Name Generator initialized")
+        test.initialized = true
+
+        return test
+        // DO NOT FORGET TO SET self.testcase before running the generate loop 
+        // IT MUST BE A FUNCTION REF TO ONE OF THE TEST FUNCTIONS ABOVE OR A CUSTOM FUNCTION WITH THE SAME SIGNATURE IE function(password)
+    end function
+
+
+
+    // make sure you manually set the testcase before running the generate loop
+    // this is for cli based execution of Hydra
+
+    Hydra.run = function
+        
+        self.get_database
+        self.tries = 0
+        if len(params)>0 then
+        if params[0] == "test" or params[0] == "t" then self.known = params[1] else self.known = ""
+        end if 
+        hc = get_shell.host_computer
+        
+        // Initialize Markov Generator with password list and user seed\
+        self.initRandom
+        self.markovWords = new MarkovNameGenerator
+        self.markovWords.init(self.database, 3, 3)
+        self.start_time = time
+     
+        // Main loop to generate and test passwords
+        self._debug("MaxTries: " + self.limit)
+        logger.info("spawing Hydra's tenticals")
+        while true
+            if (time - self.start_time >= self.max_time) then
+                self._debug("Hydra reached max time limit")
+                break
+            end if
+            res = self.generate
+            self.tries = self.tries + 1
+
+            r = self.testcase(res)
+            if r != false and r != null then return r 
+            if self.tries >= self.limit then
+                self._debug("rolling new seed")
+                self.rolls = self.rolls + 1
+                self.tries = 0
+                self.initRandom()
+            end if 
+        end while
+        self._debug("Hydra Loop ended: "+str(self.tries) + " tried out of " + str(self.limit) + " with " + str(self.rolls) + " rolls" + " | Time elapsed: " + str(time - self.start_time))
+        if self.tries >= self.limit then
+            return("Hydra reached the limit of tries")
+        end if
+        return(self.output.join("\n"))
+    end function
+
+
+
+    // Load ./sys/applications/hydra/pregens.txt 
+    //Hydra.load_pregens = function
+    //
+    //end function
+    //
+    ////convert pregens to string and save in files...
+    //Hydra.save_pregens = function
+    //
+    //end function
+    // Saved passwords are going to be stored in lower case and on load willl be md5'd and upper/lowwer cased. 
+

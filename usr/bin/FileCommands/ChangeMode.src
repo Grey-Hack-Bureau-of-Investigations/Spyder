@@ -1,0 +1,32 @@
+ChmodCMD = {"name":"change_mode","alias":"chmod","category":"file"}
+    ChmodCMD.args = [
+        Arg.New("mode","string").Alias("-m").Info("The new permission mode (e.g., 'rwxr-xr--')").Required,
+        Arg.New("path","path").Alias("-p").Info("The path of the file or directory to change permissions for").Required,
+        Kwarg.New("verbose","bool").Alias("-v").Info("Display verbose output for every file processed").Default(false),
+        Kwarg.New("changes","bool").Alias("-c").Info("Only display output if changes were made").Default(false),
+        Kwarg.New("recursive","bool").Alias("-r").Info("Recursively change permissions for all files and directories within the specified path").Default(false)
+        ]
+    ChmodCMD.short_desc = "Change file or directory permissions."
+    ChmodCMD.description = "Changes the permission mode of a specified file or directory."
+    ChmodCMD.usage = "chmod <options> [mode] [path] \n chmod OPTIONS {u,g,o}{+,-,=}{r,w,x} /path/to/file\n chmod 777 -r /home "
+    ChmodCMD.requirements = {"object":"file"}
+    //@returns string list of files in the specified directory
+    ChmodCMD.__run__ = function(session, args)
+        target_path = args.path
+        target_file = session.disk.grab_file(target_path)
+        if target_file isa Error then return target_file.trace("CMD:CHMOD")
+        
+        if not target_file isa File then return Error.New(1,"Unable to locate specified target path","CMD:CHMOD")
+        
+        //enable verbose output
+        if args.verbose then logger.StreamCommand
+        i_perm = target_file.permissions
+        result = target_file.chmod(args.mode,args.recursive)
+
+        //disable verbose output
+        if args.verbose then logger.StreamCommand
+    
+        if result isa Error then return result.trace("CMD:CHMOD")
+        
+        return {"output":"Permissions for "+target_file.name+" changed from "+i_perm+" to "+target_file.permissions, "data":target_file.permissions}
+    end function

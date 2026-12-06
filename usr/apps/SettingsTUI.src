@@ -1,0 +1,174 @@
+SettingsApp = {}
+SettingsApp.Data = {}
+SettingsApp = {}
+SettingsApp.Config = {}
+SettingsApp.Init = function(kernel, settings)
+    app = new SettingsApp
+    app.saved = true 
+
+    app.kernel = kernel
+    app.settings = settings
+    app.data = settings
+    app.main_menu_cursor = 0 
+    app.sub_menu_cursor = 0 
+    app.current_menu = "main"
+    app.sub_menu = null
+    return app
+end function
+
+SettingsApp.show_main = function 
+    text = "<" + Settings.OUTPUT.header + "><align=center><b> Settings TUI Menu </b>\n"
+    i = 0
+    for class in self.data.indexes
+        if i == self.main_menu_cursor then text = text + "<b><u>"
+        text = text +"<" + Settings.OUTPUT.title + ">" + "> " + class + "\n"
+        if i == self.main_menu_cursor then text = text + "</u></b>"
+        i = i + 1
+    end for
+    return text+ "<sub><#fff>(Up/Down Arrows to move, Enter to select, Esc to exit)\n"
+end function  
+
+SettingsApp.run = function(kernel, settings)
+    while true 
+        if self.main_menu_cursor >= len(self.data.indexes) then
+            self.main_menu_cursor = 0
+        else if self.main_menu_cursor < 0 then
+            self.main_menu_cursor = len(self.data.indexes)-1
+        end if
+        if self.current_menu == "main" then
+            text = self.show_main()
+            self.display(text)
+        end if
+        if self.current_menu == "sub" then
+            text = self.show_sub()
+            self.display(text)
+        end if 
+        if self.current_menu == "exit" then
+            return self.Exit
+        end if
+    end while   
+end function
+
+SettingsApp.edit_sub = function
+    key = self.sub_menu.indexes[self.sub_menu_cursor]
+
+    item = self.sub_menu[key]
+    print("When entering colors ensure to include the '#' symbol for hex")
+    
+    if item[0] == "#" then 
+        print("Current value: <" + item + "> "+item)
+    end if  
+    self.sub_menu[key] = user_input(self.sub_menu.indexes[self.sub_menu_cursor] + " = ")
+    self.data[self.data.indexes[self.main_menu_cursor]] = self.sub_menu
+    self.saved = false
+    // edit logic for the selected sub menu item
+end function
+
+SettingsApp.show_sub = function 
+    if self.sub_menu_cursor >= len(self.sub_menu) then
+        self.sub_menu_cursor = 0
+    end if
+    if self.sub_menu_cursor < 0 then
+        self.sub_menu_cursor = len(self.sub_menu) - 1
+    end if
+    cat = self.data.indexes[self.main_menu_cursor]
+    sub_data = self.data[cat]
+    text = "<b><"+Settings.OUTPUT.title + ">"+cat + " Menu:\n"
+    i = 0
+    to_format = {}
+    for item in sub_data
+        set = item.key
+        value = item.value 
+        if value[0] == "#" then value = "<" + value + "> " + value
+        if i == self.sub_menu_cursor then
+            to_format["> "+set] = value
+        else
+            to_format[set] = value
+        end if
+        i = i + 1
+    end for
+    return Utilities.table_print(to_format, "=") + "\n<sub>Up/Down Arrows to move, Enter to select, Esc to go back and Q to quit.\n"
+end function
+
+SettingsApp.display = function(text)
+    input = null
+    if logger.stdbg then
+        text = text + self.main_menu_cursor + " : "+ self.sub_menu_cursor + " : "+ self.current_menu + "\n"
+    end if
+    wait(0.1)
+    print(text, 1)
+    input = user_input(" "+char(0),0,1,0)
+    if input == "Escape" then 
+        if self.current_menu == "sub" then
+            self.current_menu = "main"
+            self.sub_menu_cursor = 0
+            self.sub_menu = self.data[self.data.indexes[self.main_menu_cursor]]
+            return 
+        else if self.current_menu == "main" then
+            self.current_menu = "exit"
+            return 
+        end if
+    end if
+    if input.lower() == "q" then
+        self.current_menu = "exit"
+        return 
+    end if
+
+    if input == "" or input == "RightArrow" then
+        if self.current_menu == "main" then
+            self.current_menu = "sub"
+            logger.debug("Switching to sub menu: " + self.main_menu_cursor + " : " + self.sub_menu_cursor + " : " + self.current_menu, "SettingsApp")
+            logger.debug(self.data.indexes[self.main_menu_cursor], "SettingsApp")
+            self.sub_menu = self.data[self.data.indexes[self.main_menu_cursor]]
+            return
+        else if self.current_menu == "sub" then
+                self.edit_sub
+        end if 
+    end if
+
+    if input == "UpArrow" then 
+        if self.current_menu == "sub" then
+                self.sub_menu_cursor = self.sub_menu_cursor - 1
+        else if self.current_menu == "main" then
+            self.main_menu_cursor = self.main_menu_cursor - 1
+        end if
+    end if
+    if input == "DownArrow" then 
+        if self.current_menu == "sub" then
+            self.sub_menu_cursor = self.sub_menu_cursor + 1
+        else if self.current_menu == "main" then
+            self.main_menu_cursor = self.main_menu_cursor + 1
+        end if
+        
+    end if
+    if input == "LeftArrow" then
+        if self.current_menu == "item" then
+            self.current_menu = "sub"
+        else if self.current_menu == "sub" then
+            self.current_menu = "main"
+        end if
+    end if
+
+    // pos checks 
+    
+end function        
+
+SettingsApp.Exit = function()
+    if not self.saved then
+        // Prompt the user to save changes before exiting
+        input = user_input("Warning: You have unsaved changes. \nDo you want to save them? (y/n): ").lower
+        if input == "y" then
+            logger.debug("Saving settings to TOML file at path: " + Kernel.SettingPath, "SettingsApp")
+            toml = Toml.New(Kernel.SettingPath)
+            Kernel.Settings = self.data
+            Settings = self.data
+            toml.data = self.data
+            r = toml.dump
+            if r isa Error then return r.trace("SettingsExit")
+            self.saved = true
+        else 
+            logger.info("Discarding unsaved changes")
+        end if
+    end if
+    return "Settings Saved"
+end function

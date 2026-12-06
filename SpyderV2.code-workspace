@@ -1,0 +1,13 @@
+{
+	"folders": [
+		{
+			"path": "."
+		}
+	],
+	"settings": {
+		"greybel.typeAnalyzer.inlayHints.parameterNames": false,
+		"greybel.typeAnalyzer.inlayHints.parameterTypes": false,
+		"greybel.typeAnalyzer.inlayHints.returnTypes": false,
+		"greybel.typeAnalyzer.inlayHints.variableTypes": false
+	}
+}

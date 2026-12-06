@@ -1,0 +1,18 @@
+Clone_CMD = {
+    "name":"clone",
+    "alias":"cl",
+    "description":"Clone every TEXT file in the current session to another session / system / kernel",
+    "short_desc":"Clone all text files",
+    "usage":"clone [source] [destination]",
+    "examples":"clone -F 1 -T 1 -d /destination/path",
+    "requires":{"ClassValue":2},
+    "args":[
+        Kwarg.New("From","session_id","f").Info("Source session ID from which to clone the file system"),
+        Kwarg.New("To","session_id","t").Info("Destination session ID to which the file system will be cloned"),
+        Kwarg.New("destination","path","d").Info("Destination path in the file system to clone"),
+    ]
+}
+
+Clone_CMD.__run__ = function(session, args)
+    
+end function

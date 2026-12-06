@@ -1,0 +1,15 @@
+ClearCMD = {
+    "name": "clear",
+    "description": "Clears the terminal screen.",
+    "short_desc": "Clears the terminal screen.",
+    "usage": "clear",
+    "alias":"cls",
+    "class": "Utility",
+}
+ClearCMD.__run__ = function(kernel, args)
+    print "", 1
+    return {
+        "output":"",
+        "data":""
+    }
+end function

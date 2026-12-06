@@ -1,0 +1,111 @@
+SuperSafe = {
+    "version": "1.0.0"
+}
+SuperSafe.SeedGenerator = function(Key)
+    origin = Key
+    md5Hash = md5(origin)
+    md5_to_num = []
+    mdindex = md5Hash.values
+    seeds = []
+    osum = 0
+    
+    last_index = floor(rnd(hash(md5Hash+origin)*4 + 1))
+    if last_index < 2 then last_index = 2
+    chunk=[]
+    while len(mdindex) > 0 
+        if last_index == 2 then 
+            for i in range(0,3)
+                if len(mdindex) == 0 then break
+                a = mdindex.pull
+                chunk.push(a)
+            end for
+        else if last_index == 3 then 
+            for i in range(0,1)
+                if len(mdindex) == 0 then break
+                a = mdindex.pull
+                chunk.push(a)
+            end for
+        else if last_index == 4 then 
+            for i in range(0,2)
+                if len(mdindex) == 0 then break
+                a = mdindex.pull
+                chunk.push(a)
+            end for
+        end if 
+        chunk_hex = chunk.join("")
+        md5_to_num.push(HexToNum(chunk_hex))
+        chunk = []
+    end while
+    logger.debug("md5_to_num=" + str(md5_to_num), "SuperSafe")
+    for x in Key
+        osum = osum + x.code
+    end for
+    arX = len(origin) + osum
+    sesum = sum(md5_to_num)
+    for k in md5_to_num
+        seed_value = ((k + ((arX * osum) / sesum)) % Random.MaxValue)
+        seeds.push(floor(seed_value))
+    end for
+    logger.debug("seeds=" + str(seeds), "SuperSafe")
+    return seeds    
+end function
+
+SuperSafe.TextEncode = function(Text, Key)
+    // First of its kind using Random for deterministic ciphertext
+    seeds = self.SeedGenerator(Key)
+    rans = []
+    for seed in seeds
+        r = new Random
+        r.init(seed)
+        r.Next(r.MaxValue)
+        rans.push(r)
+    end for
+    logger.debug("rans=" + len(rans), "SuperSafe")
+    ciph = ""
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+    rbets = []
+    for r in rans
+        x = r.shuffle_chars
+        rbets.push(x)
+    end for
+    for i in range(0, (len(Text)-1))
+        r = rans[i % (len(rans)-1)]
+        rb = rbets[i % (len(rbets)-1)]
+        if alphabet.indexOf(Text[i]) != null then
+            ciph = ciph + rb[alphabet.indexOf(Text[i])]
+        else
+            ciph = ciph + Text[i]
+        end if
+    end for
+    return ciph
+end function
+
+SuperSafe.TextDecode=function(Text, Key)
+    // First of its kind using Random for deterministic decryption
+    seeds = self.SeedGenerator(Key)
+    rans = []
+    for seed in seeds
+        r = new Random
+        r.init(seed)
+        r.Next(r.MaxValue)
+        rans.push(r)
+    end for
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+    rbets = []
+    for r in rans
+        rbets.push(r.shuffle_chars)
+    end for
+
+    deciph = ""
+    for i in range(0, (len(Text)-1))
+        r = rans[i % (len(rans)-1)]
+        rb = rbets[i % (len(rbets)-1)]
+
+        if rb.indexOf(Text[i]) != null then
+            deciph = deciph + alphabet[rb.indexOf(Text[i])]
+        else
+            deciph = deciph + Text[i]
+        end if
+    end for
+    return deciph
+end function

@@ -1,0 +1,7 @@
+logger.debug("loading utility commands...", "UtilityCommands")
+#include "Whois.src"
+#include "Hackshop.src"
+#include "AES.src"
+CommandLoader.ImportCommand(WhoisCMD,"Utility")
+CommandLoader.ImportCommand(Find_Hackshop_CMD,"Utility")
+CommandLoader.ImportCommand(AesCMD,"Utility")

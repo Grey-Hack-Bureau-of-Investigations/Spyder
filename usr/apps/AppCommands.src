@@ -1,0 +1,4 @@
+logger.debug("Loading App Commands", "AppCommands")
+#include "Mesh.src"
+
+CommandLoader.ImportCommand(MeshCMD,"APP")

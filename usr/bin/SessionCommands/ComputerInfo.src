@@ -1,0 +1,40 @@
+ComputerInfoCMD = {
+    "name":"pcstat",
+    "alias":"pcs",
+    "category":"session",
+    "short_desc":"Displays information about the computer.",
+    "usage":"pcstat",
+    "description":"Provides detailed information about the computer.",
+    "args":[],
+    "requires":{"ClassValue":1}
+}
+ComputerInfoCMD.__run__ = function(session,args)
+    Pc = session.Computer
+    pc = session.computer
+
+    Stats ={}
+    // list of port objects
+    ports = pc.get_ports
+    r = get_router(session.ip) 
+    if r != null then essid = r.essid_name
+    Stats.Gateway = Pc.network_gateway
+    Stats.Interface = Pc.active_net_card
+    Stats.Essid = essid 
+    Stats.PublicIP = Pc.public_ip
+    Stats.LocalIP = Pc.local_ip
+    Stats.Name = Pc.name
+    out = Utilities.table_print(Stats)
+
+    if len(ports) > 0 then 
+        out = out + "Ports:\n"
+        pr = get_router(session.ip)
+
+        for p in ports 
+            out =out + p.port_number + " " + port_info(pr,p)
+        end for
+    end if
+    Stats.Ports = ports
+
+
+    return {"output":out,"data":Stats}
+end function

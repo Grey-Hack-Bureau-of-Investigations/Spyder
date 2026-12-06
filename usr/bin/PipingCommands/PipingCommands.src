@@ -1,0 +1,9 @@
+logger.debug("loading PipingCommands...", "PipingCommands")
+#include "Grep.src"
+#include "WriteToFile.src"
+
+CommandLoader.ImportCommand(GrepCMD,"Piping")
+CommandLoader.ImportCommand(AppendFileCMD,"Piping")
+CommandLoader.ImportCommand(OverWriteFileCMD,"Piping")
+
+CommandLoader.Register_Inject(WriteOutOp)

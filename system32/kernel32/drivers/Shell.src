@@ -1,0 +1,195 @@
+// @ignore-file unresolved-reference
+Shell = {"classID":"shell"}
+    Shell.error = {"InvOBJ":"Function Requires a shell object, recived instead: --> ",
+                    "InvPass":"Invalid User/Password ",
+                    "":""}  
+    
+    Shell.New = function(obj=null)
+        if not obj then obj = get_shell
+        if not Io.expect(obj,"shell") then return Error.New("SystemFault","Shell Creation requires valid shell","Shell.New")
+        ip = host_computer(obj).public_ip
+        lan = host_computer(obj).local_ip
+        logger.debug("loading disk to assume user.", "Shell")
+        disk = Disk.New(obj,ip,lan)
+        if disk isa Error then user = "guest" else user = disk.user
+        if Cloud.ObjectExists(ip,lan,"shell",user) then return Cloud.GetObject(ip,lan,"shell",user)
+        if Cloud.EnsureObjectPath(ip,lan,"shell") isa Error then
+            return Error.New("StorageError","Failed to initialize cloud path for shell object","Shell.New")
+        end if
+        shell = new Shell
+        shell.obj = obj
+        shell.type = "custom_shell"
+        shell.shell = obj
+        shell.Computer = Computer.New(obj.host_computer)
+        shell.user = user
+        shell.uuid = shell.bios_serial
+        logger.debug("Shell created successfully... Storing in cloud.", "Shell")
+        Cloud.StoreObject(ip,lan,"shell",shell.user,shell)
+        logger.debug("Shell object created and stored in cloud with UUID: "+shell.uuid, "Shell")
+        return shell 
+    end function
+
+    Shell.user = function
+        if self.sanity isa Error then return self.sanity
+        return self.disk.user
+    end function
+
+    Shell.disk = function
+        if self.sanity isa Error then return self.sanity
+        return self.Computer.disk
+    end function
+    
+
+    Shell.host_computer = function
+        return host_computer(self.shell)
+    end function
+    // @reminder Change to include USER level.
+    Shell.bios_serial = function()
+        return UuidGenerator(floor(rnd*2000004500),self.Computer.get_name+self.disk.user+self.host_computer.network_devices,15)
+    end function
+    Shell.connect = function(ip,port,user,pass,service="ssh")
+        if not ip or not port or not user or not pass then return Error.New("InvalidArgument","IP, Port, User and Password are required to connect to a service","Shell.connect")
+        return connect_service(self.obj,ip,port,user,pass,service)
+    end function
+    // Deploy will launch the terminal in a new window otherwuise it will start it in the current shell. 
+    Shell.terminal = function(deploy=1)
+        if deploy then
+            Io.stdout("<b>Deploying Terminal in new window")
+            terminal = self.disk.find_file("Terminal.exe").path
+            return self.launch(terminal)
+        end if
+        if Interface.string_prompt("Starting Terminal in current window... press Y to to continue") != "Y" then return 
+        start_terminal(self.obj)
+    end function
+
+    Shell.scp = function(source,destination,remoteObj=null,isUpload=0)
+        logger.debug("scp("+source+","+destination+","+remoteObj+","+isUpload+")", "Shell")
+        if remoteObj != null and not typeof(remoteObj)== "shell" then return Error.New("InvalidArgument","remoteObj must be a shell object","Shell.scp") 
+        r = scp(self.obj,source,destination,remoteObj,isUpload)
+        if r isa string or r == null then 
+            return Error.New("Shell","SCP Error: "+r,"SCP")
+        else 
+            return r
+        end if
+    end function
+
+    // upload from local to target, if targetObj is null it will upload to the current shell's computer otherwise it will use the targetObj as the destination which can be a file or computer object.
+    Shell.upload = function(local_path,remote_path,targetObj=null)
+        return self.scp(local_path,remote_path,targetObj,1)
+    end function
+    // Download From target to local 
+    Shell.download = function(remote_path,local_path,targetObj=null)
+        r= self.scp(remote_path,local_path,targetObj,0)
+        if not r isa Error then
+            self.disk.update
+            return Success.New("Download completed successfully")
+        end if 
+    end function  
+
+    // Will return the path to the built file or an Error object if the build fails
+    Shell.build = function(source,destination,import)
+        logger.debug("build("+[source,destination,import].join(", ")+")", "Shell")
+        result = build(self.obj,source,destination,import)
+        if result != "" then
+            return Error.New("Shell","Error on Building: "+result,"Build")
+        else
+            return destination+"/"+child_name(source.replace("\.src",""))  
+        end if
+    end function
+
+    Shell.launch = function(path="",args="",secure_launch=0)   
+        if secure_launch then 
+            // RE-Launch the program via GCO 
+
+        else 
+            ret = launch(self.obj,path,args)
+            if ret == 1 then return Success.New("Program launched successfully")
+            if ret == 0 or ret isa string then return Error.New("Shell","Failed to execute program. "+ret,"Launch")
+        end if
+    end function
+
+    Shell.login_user = function(user,password)
+        prompt = "get_custom_object.SHELL_USER_LOGIN = get_shell($$$,###)".replace("$$$",user).replace("###",password)
+        rt  = self.rce(prompt) 
+        if rt isa Error then return rt 
+        if typeof(get_custom_object.SHELL_USER_LOGIN) == "shell" then 
+           if Cli.confirm_prompt("Would you like to replace the current instance with new shell ") then self = Shell.New(get_custom_object.SHELL_USER_LOGIN)
+        end if 
+        //@reminder finish this 
+    end function
+
+    Shell.ping = function(ip=null)
+        if not ip then 
+            if self.Computer.has_connection then ip = self.obj.host_computer.public_ip else ip = "1.1.1.1"
+        end if 
+        if ping(self.obj,ip) then return 1 else return 0 
+    end function
+
+    
+    Shell.rce = function(text,launch_params="")
+        if len(self.disk.writeable_folders) ==0 then return Error.New("Shell","No writable folder found","RCE")
+        temp_folder = self.Computer.temp_folder(null,"rce","rce")
+        if temp_folder isa Error then return temp_folder.trace("RCE.create_folder")
+        if not temp_folder isa File then return Error.New("Shell","Failed to return temporary folder","RCE.create_folder")
+        logger.debug("Using temporary folder: "+temp_folder.path, "Shell")
+        tmpFile = self.Computer.temp_file(temp_folder.path,"rce","rce",text)
+        if tmpFile isa Error then return tmpFile.trace("RCE.touch")
+        logger.debug("Using temporary file: "+tmpFile.path, "Shell")
+        er = self.build(tmpFile.path,temp_folder.path,1)
+        if er isa Error then return er.trace("RCE.build")
+        logger.warn("[ REMOTE CODE EXECUTION ] ")
+        tmpFile.set_content("")
+        res = self.launch(tmpFile.path.replace("\.src",""),launch_params)
+        if not res isa Error then logger.info("RCE launch successful")
+        er = temp_folder.move(temp_folder.path,temp_folder.name)
+        if er isa Error then return er.trace("RCE.delete") else logger.info("RCE clean up successful")
+        if res isa Error then return res.trace("RCE.launch") 
+        return Success.New("Code executed successfully")
+    end function
+
+    Shell.load_local = function
+        if not System.Libraries.loaded.metaxploit then return Error.New("MissingLib","NetSession Requires A valid Metaxploit library","net_use") 
+        get_custom_object["TMP"] = {"libs":[],"meta":System.Libraries.loaded.metaxploit}
+        loader = "
+        files = get_shell.host_computer.File(""/lib"")
+        m = get_custom_object[""TMP""][""meta""]
+        for file in files.get_files
+            lib = load(m,file.path)
+            if lib != null then 
+                name = lib.name.replace("".so"","""")
+                get_custom_object[""TMP""][""libs""][name] = {""lib""=lib,""ip""=get_shell.host_computer.public_ip,""lan""=get_shell.host_computer.local_ip}
+
+            end if 
+        end for 
+        "
+        error = self.rce(loader) 
+        if error isa Error then return error.trace("RCE.load_local") 
+        
+        Shell.loaded_libs = get_custom_object["TMP"]["libs"]
+        get_custom_object["TMP"] = {}
+        return Success.New("Libraries loaded successfully: "+len(Shell.loaded_libs))
+    end function
+
+    Shell.host_computer = function
+        if self.sanity isa Error then return self.sanity
+        return host_computer(self.obj)
+    end function
+    Shell.sanity = function
+        if typeof(self.obj) != "shell" then return Error.New("SystemFail","An unexpected error has occured in Shell")
+        return false
+    end function
+
+    Shell.tryuser = function(user,password)
+        if user == "" or user == null then 
+            return Error.New("InputError","Username cannot be empty.","Shell.tryuser")
+        end if
+        if password == "" or password == null then 
+            password = Interface.password_input("Enter password for user "+user)
+        end if
+        get_custom_object["__tryuser__"] = {"user":user,"password":password,"shell":false}
+        error = self.rce("get_custom_object.__tryuser__.shell = get_shell(params[0],params[1])", user + " " + password)
+        if error isa Error then return error.trace("Shell.tryuser") 
+        shell = get_custom_object["__tryuser__"].shell
+        get_custom_object.remove("__tryuser__")
+        if typeof(shell) == "shell" then return shell else return false 
+    end function

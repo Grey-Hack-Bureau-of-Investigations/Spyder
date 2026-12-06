@@ -1,0 +1,134 @@
+// @ignore-file unresolved-reference
+ScanTargetCMD = {
+    "name": "scan",
+    "alias": "scan",
+    "description": "Scan a target for vulnerabilities",
+    "short_desc": "Scan a target",
+    "usage": "scan",
+    "args":[
+        //Kwarg.New("lib","path","l").Info("Local Library to scan"),
+        //Kwarg.New("ip","ip","i").Info("IP address of the target").Default(""),
+        Arg.New("target","ip|path").Info("Target to scan, ip or local lib path"),
+        Kwarg.New("port","int","p").Info("Port of the target").Default(""),
+        Kwarg.New("no_ask","bool","n").Info("Do not ask about return data, etc.").Default(false),
+        Kwarg.New("no_select","bool","s").Info("Wont Prompt for exploit selection after scan completion").Default(false),
+        Kwarg.New("extra","string","e").Info("Extra arguments for the scan to specifiy bounce ip or password for overflow").Default("")
+    ],
+    "requirements": {"ClassValue":2}
+}
+
+ScanTargetCMD.select_exploit = function(x,args,scan_result,engine,overflow_result)
+    if len(x) > 0 then 
+        title = "ID | ZONE | UNSECURE | TYPE | PERM\n"
+        //Io.stdout(title.join(" | "))
+        to_out = ""
+        to_out = to_out + title
+        index = 0 
+        choices = {}
+        for exploit in x
+            //Io.stdout(exploit.values.join(" | "))
+            //to_out = to_out + [exploit.zone, exploit.unsec, exploit.type, exploit.required.join(","), exploit.perm, exploit.success, exploit.is_bounce].join(" | ") + "\n"
+            to_out = to_out + ["["+index+"]", exploit.zone, exploit.unsec, exploit.type, exploit.perm].join(" | ") + "\n"
+            choices[str(index)] = exploit
+            index = index + 1
+        end for
+        to_out = format_columns(to_out)
+        if args.no_select == false then 
+            choice = Interface.choice_prompt(to_out + "\nSelect exploit index: ", choices)
+            if choice == false then 
+                return {"data":x, "output":"none selected"}
+            else if choice isa Error then 
+                return choice.trace("ScanRemoteTargetCMD") 
+            else
+                selected = choice
+                if selected == null then 
+                    return Error.New("SelectionError","Selected exploit is null","ScanTargetSelection").trace("ScanRemoteTargetCMD")
+                end if
+                selected.type = selected.type.lower
+                if selected.type == "computer" or selected.type == "shell" or selected.type == "file" then
+                    logger.debug("availible_indexes: "+selected.indexes, "ScanTargetCMD")
+                    obj = overflow_result["memorys"][selected.zone][selected.unsec]
+                    if not obj.hasIndex("OBJ") then return Error.New("SelectionError","Selected exploit does not have an OBJ field","ScanTargetSelection").trace("ScanRemoteTargetCMD") end if
+                    
+                    if selected.type != "file" then 
+                        session = Sessions.New(obj.OBJ)
+                    else 
+                        session = Sessions.New(obj.OBJ, overflow_result.ip, overflow_result.lan)
+                    end if 
+                    if session isa Error then return session.trace("ScanRemoteTargetCMD")
+                    Cloud.ActiveSession = session
+                    Cloud.ActiveSystem = session
+                    out = "Switched to session ID "+session.id+" ("+session.uuid+")"
+                    //return {"output":out,"data":target,"update":true}
+                    return {"data":session, "output":out, "update":true}
+                else if selected.type == "bounce" then 
+                    logger.debug("availible_indexes: "+selected.indexes, "ScanTargetCMD")
+                    obj = overflow_result["memorys"][selected.zone][selected.unsec]
+                    if args.extra != "" then
+                        extra = args.extra
+                    else
+                        extra = user_input("local_ip to bounce to: ")
+                    end if
+                    bounce = engine.OverflowBounce(scan_result,selected.zone,selected.unsec,extra)
+                    if bounce isa Error then return bounce.trace("ScanRemoteTargetCMD") end if
+                    if not bounce isa UnsecureValue then 
+                        return Error.New("SelectionError","Bounce did not result in an UnsecureValue","ScanTargetSelection").trace("ScanRemoteTargetCMD")
+                    end if
+
+                    if not bounce.hasIndex("OBJ") then return Error.New("SelectionError","Selected exploit does not have an OBJ field","ScanTargetSelection").trace("ScanRemoteTargetCMD") end if
+                    session = Sessions.New(bounce.OBJ)
+                    if session isa Error then return session.trace("ScanRemoteTargetCMD")
+                    Cloud.ActiveSession = session
+                    Cloud.ActiveSystem = session
+                    out = "Switched to bounce session ID "+session.id+" ("+session.uuid+")"
+                    return {"data":session, "output":out, "update":true}
+                else 
+                    return Error.New("SelectionError","Selected exploit type is not supported: "+selected.type,"ScanTargetSelection").trace("ScanRemoteTargetCMD")
+                end if 
+            end if 
+        else 
+            return {"data":x, "output":to_out}
+        end if
+    else 
+        return {"data":x, "output":"no valid exploits found"}
+    end if 
+end function
+
+ScanTargetCMD.__run__ = function(system: System,args)
+    if not system.hasIndex("Libraries") then return Error.New("InvalidArgument","System does not have Libraries.","ScanRemoteTargetCMD") end if
+    
+    engine = HackEngine.New(system,system.Libraries.metaxploit)
+    if engine isa Error then return engine.trace("ScanRemoteTargetCMD")
+
+    if not is_valid_ip(args.target) then
+        logger.debug("Initializing local target", "ScanTargetCMD")
+        target = engine.LocalTarget(args.target, system)
+        if target isa Error then return target.trace("ScanRemoteTargetCMD")
+    else
+        logger.debug("Initializing remote target", "ScanTargetCMD")
+        target = engine.RemoteTarget(args.target, args.port, system)
+        if target isa Error then return target.trace("ScanRemoteTargetCMD")
+    end if
+
+    metalib = engine.LoadTarget(target)
+    if metalib isa Error then return metalib.trace("ScanRemoteTargetCMD") end if
+    
+    logger.debug("Scanning target", "ScanTargetCMD")
+    scan_result=engine.ScanTarget(engine.CurrentTarget)
+    if scan_result isa Error then return scan_result.trace("ScanRemoteTargetCMD") end if
+    
+    logger.debug("Overflowing addresses", "ScanTargetCMD")
+    overflow_result = engine.PerformOverflows(scan_result, args.extra)
+    if overflow_result isa Error then return overflow_result.trace("ScanRemoteTargetCMD") end if
+    logger.debug("overflow result:\n"+Utilities.pretty_print(overflow_result,2), "ScanTargetCMD")
+
+    logger.debug("Getting exploit list", "ScanTargetCMD")
+    x = engine.GetExploitList(overflow_result)
+    if x isa Error then return x.trace("ScanRemoteTargetCMD") end if
+    
+    Cloud.Scans.push{"scan_result": scan_result, "overflow_result": overflow_result, "target": target,"engine": engine}
+    
+    if args.no_select == false then return self.select_exploit(x,args,scan_result,engine,overflow_result) else return {"data":x, "output":"Scan Successful. Exploits Saved."}
+
+end function
+

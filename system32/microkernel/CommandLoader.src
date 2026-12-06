@@ -1,0 +1,296 @@
+// @ignore-file unresolved-reference
+/* 
+    Command Loader rework
+        - Tokenize ALL of text.
+    
+    once text it tokenized we dont need to call it again
+
+    if inject or pipe is detected initiate the pipe flow.
+
+        Pipe Flow:
+            1. id command 
+            2. assign arguments
+            3. execute command with arguments
+
+            4. capture output and pass it to the next command as a token 
+            5. repeat the process for the next command in the pipe sequence
+
+        on last command release the output to stdout
+
+*/
+
+
+// description The CommandLoader is responsible for loading and managing commands in the system. 
+// It checks if the current session meets the command's requirements before allowing it to be executed. 
+CommandLoader = {}
+CommandLoader.Commands = {}
+CommandLoader.Aliases = {}
+CommandLoader.ValidRequirments = {}
+CommandLoader.ValidRequirments.User = {"root":3,"user":2,"guest":1,"none":0}
+CommandLoader.ValidRequirments.Wifi = {"connected":1,"disconnected":0}
+CommandLoader.ValidRequirments.Ethernet = {"connected":1,"disconnected":0}
+CommandLoader.ValidRequirments.NormalObject = {"shell":3,"computer":2,"file":1}
+CommandLoader.ValidRequirments.Library = {"loaded":1,"not_loaded":0}
+CommandLoader.ValidRequirments.Session = {"Launched":3,"Active":2,"Inactive":1,"None":0}
+CommandLoader.ValidRequirments.Connection = {"connected":1,"disconnected":0}
+
+CommandLoader._debug = function(msg)
+    logger.debug(msg, "CommandLoader")
+end function
+
+CommandLoader.GetCommands = function 
+    return CommandLoader.Commands.values
+end function
+
+CommandLoader.GetCommand = function(name)
+    if CommandLoader.Commands.hasIndex(name) then
+        return CommandLoader.Commands[name]
+    else if CommandLoader.Aliases.hasIndex(name) then
+        return CommandLoader.Aliases[name]  
+    else
+        return Error.New("CommandNotFound","Command with name " + name + " does not exist.", "CommandLoader.GetCommand")
+    end if
+end function
+
+CommandLoader.GetInject = function(key)
+    if CommandLoader.Injects.hasIndex(key) then
+        return CommandLoader.Injects[key]
+    else
+        return Error.New("InjectNotFound","Inject with key " + key + " does not exist.", "CommandLoader.GetInject")
+    end if
+end function
+
+CommandLoader.IsInjectToken = function(token)
+    if token == "|" then return true
+    return CommandLoader.Injects.hasIndex(token)
+end function
+
+// Command Import
+// This function imports a command object into the CommandLoader.
+// It assigns the command to a class if provided and checks for required properties.
+// If the command or its alias already exists, it logs an error or returns an error object.
+// cmd_obj: The command object to be imported. It should contain properties like name, description, usage, alias, class, short_desc, and __run__.
+// _class_: The class to which the command belongs. If provided, it will be assigned to the command's class property.
+CommandLoader.ImportCommand = function(cmd_obj, _class_)
+    if _class_ != null then
+        cmd_obj.class = _class_
+    end if
+    required = ["name","description","usage","alias","class","short_desc","__run__"]
+    for i in required
+        if i == "alias" and not cmd_obj.hasIndex("alias") then
+            cmd_obj.alias = cmd_obj.name
+        end if
+        if not cmd_obj.hasIndex(i) then
+            logger.error("[CommandLoader] Command " + cmd_obj.name + " is missing required property '" + i + "'.")
+            return Error.New("InvalidCommand","Command " + cmd_obj.name + " must have a '" + i + "' property.", "CommandLoader.ImportCommand")
+        end if
+    end for
+
+    if CommandLoader.Commands.hasIndex(cmd_obj.name) then return Error.New("CommandExists","Command with name " + cmd_obj.name + " already exists.", "CommandLoader.ImportCommand")
+    
+    CommandLoader.Commands[cmd_obj.name] = cmd_obj
+    if cmd_obj.alias and CommandLoader.Aliases.hasIndex(cmd_obj.alias) then
+        logger.error("Alias for command " + cmd_obj.name + " is already in use by command " + CommandLoader.Aliases[cmd_obj.alias] + ". Skipping alias.")  
+    else if cmd_obj.alias then
+        CommandLoader.Aliases[cmd_obj.alias] = cmd_obj
+    end if
+end function
+
+// Load a command into the CommandLoader
+// Checks if the current session meets the command's requirements and returns an error if not.
+// Example: rce 'hello world' will fail if the session is a computer 
+// @ignore unused-parameter
+CommandLoader.CheckCommandRequirments = function(SESSION, cmd)
+    if CommandLoader.Commands.hasIndex(cmd) then
+        cmd_obj = CommandLoader.Commands[cmd]    
+    else if CommandLoader.Aliases.hasIndex(cmd) then
+        cmd_obj = CommandLoader.Aliases[cmd]
+    else 
+        return Error.New("CommandNotFound",cmd+ ": command not found ","CommandLoader")
+    end if
+
+end function
+// root:/root § help " find the | 'answer' " | grep "no balls" root.txt
+// [〰] tokenized input: ["help", " find the | 'answer' ", "|", "grep", "no balls", "root.txt"]
+
+
+/*
+    Logic Shift !
+
+    instead of looping the buffer 
+
+    execute the commands as they are buffed 
+
+    then return them to stdout 
+
+    when piping is true stdout will not print and
+
+    stdin will pull the last value sent to stdout from the previous command
+
+    the parser will look for a argument with the value stdin and assign the output into it
+
+*/
+
+CommandLoader.RunPipedCMD = function(buffer,session)
+    piped_output = false
+
+    while len(buffer) > 0
+        command = buffer[0]
+        buffer = buffer[1:]
+
+        if len(command) == 0 then
+            return Error.New("InvalidPipe","Encountered an empty command in the pipeline.","CommandLoader.RunPipedCMD")
+        end if
+
+        cmd = command[0]
+        CommandLoader._debug("loading piped command: " + cmd + " with args: " + str(command[1:]))
+
+        check = CommandLoader.CheckCommandRequirments(session, cmd)
+        if check != null and check isa Error then return check.trace("CommandLoader.Execute")
+
+        if CommandLoader.Commands.hasIndex(cmd) then
+            cmd_obj = CommandLoader.Commands[cmd]
+        else if CommandLoader.Aliases.hasIndex(cmd) then
+            cmd_obj = CommandLoader.Aliases[cmd]
+        else
+            return Error.New("CommandNotFound","Command not found: "+cmd,"CommandLoader.Execute")
+        end if
+
+        args = Argparse.New(command, session).validate(cmd_obj)
+        if args != null and args isa Error then return args.trace("CommandLoader.Execute")
+        if args.hasIndex("piped") then
+            args.piped = piped_output
+        end if
+
+        ran_ = cmd_obj.__run__(session, args)
+        if ran_ isa Error then
+            return ran_.trace("CommandLoader.Execute")
+        end if
+
+        if len(buffer) > 0 then
+            if not ran_.hasIndex("output") then ran_.output = ""
+            if ran_.output != "" then
+                ran_.output = ran_.output.undress
+            end if
+
+            Kernel.CommandPiping = ran_
+            piped_output = true
+            Sys.stdout.write(ran_.output, true)
+        else
+            session.piped = false
+            return ran_
+        end if
+    end while
+end function
+
+CommandLoader.validate_pipe = function(input)
+
+end function
+
+CommandLoader.Execute = function(input, session)
+    if input == null then return null
+    input = input.trim
+    tokens = Argparse.tokenize(input)
+    if tokens isa Error then return tokens.trace("CommandLoader.Execute")
+
+    has_inject = false
+    for token in tokens
+        if self.IsInjectToken(token) then
+            has_inject = true
+            break
+        end if
+    end for
+
+    if has_inject then
+        CommandLoader._debug("validating pipe...")
+        buffer = []
+        current = []
+
+        for token in tokens
+            if token == "|" then
+                if len(current) == 0 then
+                    return Error.New("InvalidPipe","Invalid pipe syntax near '|'.","CommandLoader.Execute")
+                end if
+                buffer.push(current)
+                current = []
+            else if self.Injects.hasIndex(token) then
+                if len(current) == 0 then
+                    return Error.New("InvalidPipe","Inject operator cannot start a command sequence.","CommandLoader.Execute")
+                end if
+                buffer.push(current)
+                current = [token]
+            else
+                current.push(token)
+            end if
+        end for
+
+        if len(current) > 0 then buffer.push(current)
+        CommandLoader._debug("piped command buffer: " + buffer)
+
+        if len(buffer) > 1 then
+            return CommandLoader.RunPipedCMD(buffer,session)
+        else
+            return Error.New("InvalidPipe","Failed to parse piped command. Please check your syntax.","CommandLoader.Execute")
+        end if
+    end if
+
+    if input.indexOf(" ") != null then 
+        parts = input.split(" ")
+        cmd = parts[0]
+        args = parts[1:]
+    else
+        cmd = input
+        args = []
+    end if
+    CommandLoader._debug("loading command '" + cmd + "'")
+    check = CommandLoader.CheckCommandRequirments(session, cmd)
+    if check != null and check isa Error then return check.trace("CommandLoader.Execute")
+    if CommandLoader.Commands.hasIndex(cmd) then
+        cmd_obj = CommandLoader.Commands[cmd]    
+    else if CommandLoader.Aliases.hasIndex(cmd) then
+        cmd_obj = CommandLoader.Aliases[cmd]
+    else 
+        return Error.New("CommandNotFound",cmd+ ": command not found","CommandLoader.Execute")
+    end if
+    
+    check = Argparse.validate_command_requirment(cmd_obj,session)
+    if check isa Error then return check.trace("CommandLoader.Execute")
+
+
+    CommandLoader._debug("command '" + cmd + "' loaded successfully, parsing arguments...")
+    //args = Argparse.ParseArgs(args, CommandLoader.Commands[cmd].args)
+    args = Argparse.New(input, session)
+    if args isa Error then return args.trace("CommandLoader.Execute")
+    args = args.validate(cmd_obj)
+    if args != null and args isa Error then return args.trace("CommandLoader.Execute")
+    CommandLoader._debug("arguments parsed successfully, executing command...\n<i><"+Settings.LOGGER.debug+">"+ args)
+    return cmd_obj.__run__(session, args)
+end function
+
+CommandLoader.Injects = {}
+CommandLoader.Register_Inject= function(Inject)
+    for i in Inject.initiator
+        CommandLoader.Injects[i.key] = Inject
+    end for
+end function 
+
+/*
+    Example Command Object
+
+    WhoisCMD = {
+    "name":"whois",
+                "description":"Performs a whois lookup on a target domain.",
+                "usage":"whois <ip>",
+                "requirements":["connection"],
+                "Args":[
+                    Arg.New("ip").Description("The target IP address to lookup.").Required(true)
+                ],
+                "Run":function(args,session)
+                    // Command logic here, using args and session information.
+                    return whois_lookup(args.ip)
+                end function
+    }
+
+
+
+*/

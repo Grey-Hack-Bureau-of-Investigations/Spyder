@@ -1,0 +1,77 @@
+shuffledConsonants = ["b", "c", "d", "f", "g", "h", "j", "k", "l", "m", "n", "p", "q", "r", "s", "t", "v", "w", "x", "y", "z"]
+shuffledVowels = ["a", "e", "i", "o", "u"]
+MarkovNameGenerator = {}
+    MarkovNameGenerator._order = 0
+    MarkovNameGenerator._minLength = 0
+    MarkovNameGenerator._chains = {}
+    MarkovNameGenerator._samples = []
+    MarkovNameGenerator.init = function(sampleNames, order, minLength)
+        if order < 1 then order = 1
+        if minLength < 1 then minLength = 1
+        self._order = order
+        self._minLength = minLength
+        for text in sampleNames
+            array = text.split(",")
+            for i in range(0, array.len-1)
+                text2 = array[i].trim.upper
+                if text2.len >= order + 1 then self._samples.push(text2)
+            end for
+        end for
+        for text3 in self._samples
+            for j in range(0, text3.len-order-1)
+                key = text3[j:j+order]
+                lst = []
+                if self._chains.hasIndex(key) then
+                    lst = self._chains[key]
+                else
+                    self._chains[key] = lst
+                end if
+                lst.push(text3[j + order])
+            end for
+        end for
+        end function
+    MarkovNameGenerator.NextName = function(random)
+        text = ""
+        while text.len < self._minLength
+            index = random.Next(self._samples.len - 1)
+            length = self._samples[index].len
+            start = random.Next(length - self._order, 0)
+            text = self._samples[index][start:start+self._order]
+            while text.len < length
+                start = text.len - self._order
+                token = text[start:start+self._order]
+                if self.GetLetter(token, random) == "?" then break
+                text = text + str(self.GetLetter(token, random))
+            end while
+            if text.is_match(" ") then
+                array = text.split(" ")
+                text = ""
+                for i in range(0, array.len - 1)
+                    if array[i] != "" then
+                        if array[i].len == 1 then
+                            array[i] = array[i].upper
+                        else
+                            array[i] = array[i][0:1] + array[i][1:].lower
+                        end if
+                        if text != "" then text = text + " "
+                        text = text + array[i]
+                    end if
+                end for
+            else
+                text = text[0:1] + text[1:].lower
+            end if
+        end while
+        text2 = text[0:1]
+        text3 = text[1:2]
+        if text2.lower == text3 or (text3 != "h" and text3 != "r" and text3 != "l" and text3 != "'" and (text2 + text3) != "Ch" and not self.IsVocal(text2) and (text2 + text3) != "Mc" and not self.IsVocal(text3) and text2 != "S") then text = text3.upper + text[2:]
+        return text
+        end function
+    MarkovNameGenerator.IsVocal = function(c)
+        return "aeiouAEIOU".indexOf(c) != null
+        end function
+    MarkovNameGenerator.GetLetter = function(token, random)
+        if not self._chains.hasIndex(token) then return "?"
+        lst = self._chains[token]
+        index = random.Next(lst.len-1)
+        return lst[index]
+    end function

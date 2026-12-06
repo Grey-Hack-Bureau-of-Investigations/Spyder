@@ -1,0 +1,18 @@
+ChgrpCMD = {"name":"change_group","alias":"chgrp","category":"file"}
+ChgrpCMD.args = [
+        Arg.New("path","path").Alias("-p").Info("Path to the file or folder to change group").Required,
+        Arg.New("group","string").Alias("-g").Info("New group for the file or folder").Required,
+        Kwarg.New("recursive","bool").Alias("-r").Info("Recursively change group for all files and folders within the specified path").Default(false)
+    ]
+ChgrpCMD.short_desc = "Change group of a file or folder." 
+ChgrpCMD.description = "Change the group of a file or folder."
+ChgrpCMD.usage = "chgrp -p <path> -g <group> [-r]"
+ChgrpCMD.__run__ = function(session, args)
+        file = session.disk.grab_file(args.path)
+        if file isa Error then return file.trace("CMD:CHGRP")
+        if not file isa File then return Error.New("DiskError","Unable to locate specified path","CMD:CHGRP")
+        if not file.is_folder then return Error.New("CommandError","Specified path is not a folder","CMD:CHGRP")
+        result = file.set_group(args.group,args.recursive)
+        if result isa Error then return result.trace("CMD:CHGRP")
+        return {"output":"Successfully changed group of "+file.name+" to "+args.group, "data":file.group}
+    end function

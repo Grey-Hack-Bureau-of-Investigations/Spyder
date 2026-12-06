@@ -1,0 +1,173 @@
+// @ignore-file unresolved-reference
+/*
+Responsible for getting input from the user and displaying output. 
+Command Piping is handled here, as well as the delegation of command parsing to the Argparse module and command execution to the CommandLoader.
+
+
+*/
+#include "../assets.src/settings_settings.src"
+
+Interface = {}
+Interface.CLI = {}
+Interface.CLI.Kernel ="<line-height=95%><b><font=""LiberationSans SDF""><{CLINAME}>┌──[<{CLIUSR}>{USR}•{NAME}<{CLINAME}>]──[{DIR}]<br>└──{CLISTATUS} <{CLIINPUT}>"
+Interface.CLI.Session ="<line-height=95%><b><font=""LiberationSans SDF""><{CLINAME}>┌──[<{CLIOBJ}>{OBJ} • <{CLINAME}>{NAME}]──[<{CLIUSR}>{USR}@{LAN}<{CLINAME}>]──[{DIR}]<br>└──{CLISTATUS} <{CLIINPUT}>"
+Interface.CLI.type = function(session)
+    if session.uuid != Kernel.System.uuid then
+        return Interface.CLI.Session
+    else 
+        return Interface.CLI.Kernel
+    end if
+end function
+
+
+Interface.unkown_command_message = "Unknown command: {CMD}. Type 'help' for a list of commands."
+//Interface.CLI = "<b><font=""LiberationSans SDF""><sub><size=25px><voffset=-1.em><pos=0px><b><{CLINAME}>{NAME}  <{CLILAN}>({LAN})<{CLIOBJ}> • {OBJ} 	\n<{CLIUSR}>{USR}:{DIR} {CLISTATUS} <{CLIINPUT}>"
+
+Interface._vars_ = function(session)
+    if session.uuid != Kernel.System.uuid then
+        type = ["disk","session","system","kernel"][session.ClassValue]
+        logger.debug("[INTERFACE] cmd_object_type: " + type + " "+session.uuid, "Interface")
+        if type == "system" then 
+            topline = Settings.CLI.system
+        else 
+            topline = Settings.CLI.session
+        end if
+    else 
+        topline = Settings.CLI.topline
+    end if
+    //vars = {"NAME":"","LAN":"","OBJ":"","USR":"","DIR":"","CLINAME":"","CLILAN":"","CLIOBJ":"","CLIUSR":"","CLISTATUS":"","CLIINPUT":""}
+    uc = Kernel.Settings.CLI.guest
+    if session.user == "root" then
+        uc = Kernel.Settings.CLI.rootuser
+    else if session.user != "guest" then
+        uc = Kernel.Settings.CLI.user
+    else
+        uc = Kernel.Settings.CLI.guest
+    end if
+
+    return {
+        "NAME":session.name,
+        "LAN":session.lan,
+        "OBJ":session.type,
+        "USR":session.user,
+        "DIR":session.dir,
+        "CLINAME":topline,
+        "CLILAN":topline,
+        "CLIOBJ":topline,
+        "CLIUSR":uc,
+        "CLISTATUS":Settings.INPUTS[session.type],
+        "CLIINPUT":Settings.CLI.input
+    }
+end function
+
+Interface.command_line = function(session)
+    data = self._vars_(session)
+    // delete after testing 
+    //logger.debug("CLI vars: " + Utilities.pretty_print(data, 2), "Interface")
+    cli = self.CLI.type(session)
+    for set in data
+        cli = cli.replace("{"+set.key+"}", set.value)
+    end for
+    //command_line = self.CLI.replace("{NAME}", data.NAME).replace("{LAN}", data.LAN).replace("{OBJ}", data.OBJ).replace("{USR}", data.USR).replace("{DIR}", data.DIR)
+    return cli
+end function
+
+Interface.Load_Session = function(session)
+    command_line = self.command_line(session)
+end function
+
+Interface.Loop = function(session=null)
+    // Main command loop for the interface
+    // Session needs to be... "pulled" 
+    while true
+        if Cloud.hasIndex("ActiveSystem") and Cloud.ActiveSystem != null then session = Cloud.ActiveSystem
+        Error.stack = []
+        command_line = self.command_line(session)
+        
+        input = user_input(command_line,0,0,true)
+        if input == null then continue
+        Sys.stdout.write(" ")
+        result = CommandLoader.Execute(input, session)
+
+        if result.hasIndex("update") and result.update == true and (result.data isa Session or result.data isa System) then
+            session.active = false
+
+            session = result.data 
+            session.active = true
+        end if
+
+        if result isa Error then
+            Kernel.Errors.push(result.trace("Interface.Loop"))
+            logger.error(result)
+            continue 
+        else if result != null then
+            result.output = str(result.output)
+            if result.output == null then result.output = ""
+            if result.output.hasIndex(char(10)) then result.output = result.output.replace(char(10), "\n<"+Settings.OUTPUT.output+">")
+            Sys.stdout.write("<"+Settings.OUTPUT.output+">" + result.output.strip())
+            continue 
+        else
+            print(self.unkown_command_message.replace("{CMD}", input))
+            continue
+        end if
+    end while
+end function
+
+Interface.password_input = function(prompt,block=false)
+    input = user_input("<"+Settings.OUTPUT.title+">"+prompt+"\n:> "+["",char(0)][block],1,0,true)
+    if input == null then 
+        print("Input cannot be null.")
+        return Interface.password_input(prompt, block)
+    end if
+    return input
+end function
+
+
+Interface.number_input = function(prompt, max, min=0)
+    attempts = 10
+    while attempts > 0 
+        attempts = attempts - 1
+        input = user_input("<"+Settings.OUTPUT.title+">"+prompt,0,0,true)
+        if input == null then 
+            print("Input cannot be null.")
+            continue
+        end if 
+        if input != "0" and val(input)==0 then 
+            print("Invalid input. Please enter a valid number.")
+            continue
+        end if
+        input = val(input)
+
+        if input >= min and input <= max then
+            return input
+        else
+            print("Invalid input. Please enter a number between "+min+" and "+max)
+        end if
+    end while
+    return Error.New("IoError","Maximum number of attempts exceeded.","Interface.number_input")
+end function
+
+// returns false if the user input is null (for canceling)
+Interface.string_prompt = function(prompt)
+    input = user_input("<"+Settings.OUTPUT.title+">"+prompt,0,0,true)
+    if input == "" then 
+        return false 
+    end if
+    return input
+end function
+
+// Prompt the user to make a choice from a map of options
+// Prompt needs to be formated and choices needs to be a map 
+Interface.choice_prompt = function(prompt, choices)
+    while true
+        input = Interface.string_prompt(prompt)
+        if input == false then
+            return Error.New("UserCancelled","User cancelled the choice prompt.","Interface.choice_prompt")
+        end if
+        if choices.hasIndex(input) then
+            return choices[input]
+        else
+            print("Invalid choice. Please select from: "+choices.indexes.join(", "))
+        end if
+    end while
+end function

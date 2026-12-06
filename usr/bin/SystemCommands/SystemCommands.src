@@ -1,0 +1,23 @@
+#include "Ifconfig.src"
+#include "Iwconfig.src"
+#include "ManageUser.src"
+#include "ManageGroup.src"
+#include "Aptget.src"
+#include "ConnectService.src"
+#include "TryUser.src"
+//#include "Pivot.src"
+#include "LoadMetaLibs.src"
+#include "LoadLibs.src"
+CommandLoader.ImportCommand(IfconfigCMD,"System")
+CommandLoader.ImportCommand(IwconfigCMD,"System")
+CommandLoader.ImportCommand(UserAddCMD,"System")
+CommandLoader.ImportCommand(UserDeleteCMD,"System")
+CommandLoader.ImportCommand(GroupAddCmd,"System")
+CommandLoader.ImportCommand(GroupDeleteCmd,"System")
+CommandLoader.ImportCommand(GroupsCMD,"System")
+CommandLoader.ImportCommand(AptGet_CMD,"System")
+CommandLoader.ImportCommand(Conn_SSH_CMD,"System")
+CommandLoader.ImportCommand(TryUserCMD,"System")
+//CommandLoader.ImportCommand(PivotCMD,"System")
+CommandLoader.ImportCommand(LoadMetalibsCMD,"System")
+CommandLoader.ImportCommand(LoadLibrariesCMD,"System")

@@ -1,0 +1,43 @@
+FindFileCMD = {"name":"find_file","alias":"find","category":"file"}
+    FindFileCMD.args = [
+        Kwarg.New("name","string").Alias("n").Info("The name of the file to find").Default(""),
+        Kwarg.New("dir","path").Alias("d").Info("The path to start searching from").Default("/"),
+        Kwarg.New("perm","string").Alias("p").Info("The permissions to match").Default(""),
+        Kwarg.New("owner","string").Alias("o").Info("The owner to match").Default(""),
+        Kwarg.New("group","string").Alias("g").Info("The group to match"),
+        Kwarg.New("size","int").Alias("s").Info("The size of the file to match"),
+        Kwarg.New("type","string").Alias("t").Info("The type of the file to match").Default(""),
+        Kwarg.New("content","string").Alias("c").Info("The content to match within all text files").Default(""),
+        Kwarg.New("list","bool").Alias("l").Info("Display it as a ls -d or just the path").Default(false),
+        Kwarg.New("casematch","bool").Alias("nC").Info("Enable case-sensitive matching. Default will match Bob & bob").Default(false),
+        Kwarg.New("importable","bool").Alias("i").Info("Filter for files that are importable").Default(false)
+    ]
+    FindFileCMD.short_desc = "Find files in the system. based on various criteria."
+    FindFileCMD.description = "Searches for files in the system starting from the specified directory and matching the given criteria such as name, permissions, owner, group, size, type, and content."
+    FindFileCMD.usage = "find_file -d <directory> -n <name> [-l] [-p <permissions>] [-o <owner>] [-g <group>] [-s <size>] [-t <type>] [-c <content>]"
+    FindFileCMD.requirements = {"file":"object"}
+    FindFileCMD.password = false
+    FindFileCMD.__run__ = function(session, args)
+        logger.debug("Finding files with criteria: "+args, "FindFileCMD")
+        files = session.disk.tree 
+        logger.debug("Searching through "+str(files.len)+" files", "FindFileCMD")
+        file_matches = [] 
+        for file in files   
+            if not args.name.is_null then 
+                fn = file.name;an = args.name
+                if not args.casematch then;fn = fn.lower;an = an.lower;end if 
+                if not is_match(fn,an) then continue
+            end if 
+            if not args.content.is_null and file.is_binary then continue 
+            if args.dir!="" and args.dir != "/" and not file.path.is_match(args.dir) then continue
+            if not args.perm.is_null and not is_match(file.effective_permissions,args.perm) then continue
+            if not args.owner.is_null and file.owner != args.owner then continue
+            if not args.group.is_null and file.group != args.group then continue
+            if args.size and file.size != args.size then continue
+            if not args.type.is_null and file.file_type != args.type then continue
+            if args.importable and not file.is_importable then continue
+            if not args.content.is_null and not is_match(file.get_content,args.content) then continue
+            file_matches.push(file.path)
+        end for
+        return {"output": file_matches.join(char(10)),"data": file_matches}
+    end function

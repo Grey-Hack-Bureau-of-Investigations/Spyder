@@ -1,0 +1,72 @@
+GroupAddCmd = {
+    "name":"groupadd",
+    "alias":"g+",
+    "category":"system",
+    "short_desc":"Add a new group to the system.",
+    "usage":"groupadd [user] [groupname]",
+    "description":"Creates a new group on the system with the specified group name.",
+    "args":[
+        Arg.New("user","string").Info("The username of the user the group belongs to.").Required(true),
+        Arg.New("group","string").Info("The name of the group to be created.").Required(true),
+    ],
+    "requires":{"ClassValue":1},
+}
+GroupAddCmd.__run__ = function(system, args)
+    if system.user != "root" then 
+        return {"output":"only root can create and manage groups.","data":[]}
+    end if
+    r = system.Computer.create_group(args.user, args.group)
+    if r isa Error then 
+        return r.trace("GroupAddCmd.__run__")
+    end if
+
+    return {"output":"group " + args.group + " created successfully.","data":r}
+end function
+
+GroupDeleteCmd = {
+    "name":"groupdel",
+    "alias":"g-",
+    "category":"system",
+    "short_desc":"Delete an existing group from the system.",
+    "usage":"groupdel [user] [groupname]",
+    "description":"Deletes an existing group from the system with the specified group name.",
+    "args":[
+        Arg.New("user","string").Info("The username of the user the group belongs to.").Required(true),
+        Arg.New("group","string").Info("The name of the group to be deleted.").Required(true),
+    ]
+}
+GroupDeleteCmd.__run__ = function(system, args)
+    if system.user != "root" then 
+        return {"output":"only root can manage groups.","data":[]}
+    end if
+    r = system.Computer.delete_group(args.user, args.group)
+    if r isa Error then 
+        return r.trace("GroupDeleteCmd.__run__")
+    end if
+
+    return {"output":args.group +" group removed from " + args.user,"data":r}
+end function
+
+
+GroupsCMD = {
+    "name":"groups",
+    "alias":"g",
+    "category":"system",
+    "short_desc":"List all groups of a user.",
+    "usage":"groups [user]",
+    "description":"Lists all groups that the specified user belongs to.",
+    "args":[
+        Arg.New("user","string").Info("The username of the user to list groups for.").Required(true),
+    ]
+}
+GroupsCMD.__run__ = function(system, args)
+    if system.user != "root" then 
+        return {"output":"only root can view groups.","data":[]}
+    end if
+
+    r = system.Computer.groups(args.user)
+    if r isa Error then 
+        return r.trace("GroupsCMD.__run__")
+    end if
+    return {"output":"groups for " + args.user + ":\n " + r, "data":r}
+end function

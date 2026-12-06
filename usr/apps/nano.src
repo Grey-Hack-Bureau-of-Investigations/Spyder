@@ -1,0 +1,537 @@
+Nano = {}
+Nano.version = "0.0.1"
+Nano.help = "Nano is a simple text editor for the command line interface. It supports basic text editing features and is designed to be easy to use for beginners."
+Nano.usage = "nano [filename] - Opens the specified file in the nano text editor. If the file does not exist, it will be created."
+Nano.shell = null
+Nano.pc = null
+Nano.wd = function; return current_path; end function
+Nano.KeyBinds = {
+    "Ctrl + O": "Save the current file.",
+    "Ctrl + X": "Exit the editor. If there are unsaved changes, it will prompt to save before exiting.",
+    "Ctrl + K": "Cut the current line and store it in the buffer.",
+    "Ctrl + U": "Paste the contents of the buffer at the current cursor position.",
+    "Ctrl + W": "Search for a string within the file.",
+    "Ctrl + G": "Display the help menu with a list of key bindings and their functions.",
+    "Ctrl + /": "Go to a specific line number in the file.",
+    "Alt + /": "Show/Hide the line numbers in the editor.",
+    "Ctrl + Alt + *": "Enable/Disable syntax highlighting (if supported for the file type)."
+}
+
+// ── Editor state ────────────────────────────────────────────────────────────
+Nano.Cursor      = {"x":0, "y":0}
+Nano.TextBuffer  = [""]
+Nano.ViewStart   = 0
+Nano.ViewHeight  = 15
+Nano.ShowLineNums = 0
+Nano.SyntaxHi    = 0
+Nano.Modified    = 0
+Nano.Filename    = "untitled.txt"
+Nano.File        = null
+Nano.ClipBuffer  = ""
+Nano.SearchTerm  = ""
+Nano.StatusMsg   = ""
+Nano.Running     = 0
+
+// ── Colour palette (matches existing Settings colours) ───────────────────────
+Nano.C = {
+    "header":  "#2d7a00",
+    "divider": "#444",
+    "footer":  "#047853",
+    "linenum": "#555",
+    "modified":"#f90",
+    "status":  "#0cf",
+    "tilde":   "#333"
+}
+
+// ── Syntax keyword map (keyed by file extension) ─────────────────────────────
+Nano.SyntaxMap = {
+    "src": ["end function","end if","end for","end while","function","else if","else","if","for","in","while","return","null","not","and","or","new","isa","self","then","continue","exit","break"],
+}
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+Nano._ext_ = function
+    parts = self.Filename.split(".")
+    if len(parts) > 1 then return parts[-1] else return ""
+end function
+
+Nano._highlight_ = function(line)
+    if not self.SyntaxHi then return line
+    ext = self._ext_
+    if not self.SyntaxMap.hasIndex(ext) then return line
+    for kw in self.SyntaxMap[ext]
+        line = line.replace(kw, "<#8af>"+kw+"</#>")
+    end for
+    return line
+end function
+
+Nano._remove_line_ = function(idx)
+    self.TextBuffer = self.TextBuffer[0:idx] + self.TextBuffer[idx+1:]
+end function
+
+// ── Rendering ────────────────────────────────────────────────────────────────
+
+Nano._clear_ = function
+    print(char(10)*35)
+end function
+
+Nano._header_ = function
+    fn = self.Filename
+    if self.Modified then fn = fn + " *"
+    print("<b><"+self.C.header+"> GNU nano "+self.version+"  "+fn+"</#>")
+    print("<"+self.C.divider+">────────────────────────────────────────────────────────────</#>")
+end function
+
+Nano._statusbar_ = function
+    total = len(self.TextBuffer)
+    pct = 0
+    if total > 0 then pct = floor((self.Cursor.y+1) / total * 100)
+    pos = "Ln "+str(self.Cursor.y+1)+"/"+str(total)+" ("+str(pct)+"%)  Col "+str(self.Cursor.x+1)
+    msg = self.StatusMsg
+    self.StatusMsg = ""
+    bar = "<b><"+self.C.status+"> "+pos
+    if msg != "" then bar = bar + "   <"+self.C.modified+">"+msg+"</#>"
+    return bar
+end function
+
+Nano._helpbar_ = function
+    text = ("<"+self.C.divider+">────────────────────────────────────────────────────────────</#>")
+    text = text + "\n<"+self.C.footer+"> ^G Help  ^O Save  ^X Exit  ^K Cut  ^U Paste  ^W Find  ^/ Goto  L=Ln#  H=Hi</#>"
+    return text
+end function
+
+Nano._render_ = function
+    self._clear_
+    self._header_
+    total   = len(self.TextBuffer)
+    vEnd    = self.ViewStart + self.ViewHeight
+    if vEnd > total then vEnd = total
+    lnWidth = len(str(total))
+    i = self.ViewStart
+    to_out = ""
+    while i < vEnd
+        raw = self.TextBuffer[i]
+        if raw == null then raw = ""
+
+        prefix = ""
+        if self.ShowLineNums then
+            lnum = str(i+1).rjust(lnWidth)
+            prefix = "<"+self.C.linenum+">"+lnum+" │ </#>"
+        end if
+
+        if i == self.Cursor.y then
+            to_out = to_out + prefix + "<b>" + raw + " <i><"+self.C.linenum+">◄</#>\n"
+        else
+            to_out = to_out + prefix + self._highlight_(raw) + "\n"
+        end if
+        i = i + 1
+    end while
+
+    // Filler tildes below content
+    k = vEnd - self.ViewStart
+
+    //while k < self.ViewHeight 
+    //    to_out = to_out + "<"+self.C.tilde+">~</#>\n"
+    //    k = k + 1
+    //end while
+    to_out = to_out + self._statusbar_() + "\n"
+    to_out = to_out + self._helpbar_() + "\n"
+    return(to_out)
+end function
+
+
+Nano._scroll_to_cursor_ = function
+    if self.Cursor.y < self.ViewStart then
+        self.ViewStart = self.Cursor.y
+    end if
+    if self.Cursor.y >= self.ViewStart + self.ViewHeight then
+        self.ViewStart = self.Cursor.y - self.ViewHeight + 1
+    end if
+    if self.ViewStart < 0 then self.ViewStart = 0
+end function
+
+
+Nano._save_ = function
+    if not self.File then
+        self.StatusMsg = "[!] No file open"
+        return
+    end if
+    content = self.TextBuffer.join(char(10))
+    r = self.File.set_content(content)
+    if r == 1 then
+        self.Modified = 0
+        self.StatusMsg = "Saved: " + self.Filename
+    else
+        self.StatusMsg = "[!] Save failed: " + str(r)
+    end if
+end function
+
+
+Nano._cut_line_ = function
+    if len(self.TextBuffer) == 0 then return
+    self.ClipBuffer = self.TextBuffer[self.Cursor.y]
+    self._remove_line_(self.Cursor.y)
+    if len(self.TextBuffer) == 0 then self.TextBuffer = [""]
+    if self.Cursor.y >= len(self.TextBuffer) then
+        self.Cursor.y = len(self.TextBuffer) - 1
+    end if
+    self.Modified = 1
+    self.StatusMsg = "Cut L" + str(self.Cursor.y+2)
+end function
+
+Nano._paste_ = function
+    if self.ClipBuffer == "" then
+        self.StatusMsg = "Buffer empty"
+        return
+    end if
+    self.TextBuffer.insert(self.Cursor.y + 1, self.ClipBuffer)
+    self.Cursor.y = self.Cursor.y + 1
+    self.Cursor.x = 0
+    self._scroll_to_cursor_
+    self.Modified = 1
+    self.StatusMsg = "Pasted at L" + str(self.Cursor.y+1)
+end function
+
+Nano._edit_line_ = function
+    print self._render_, 1
+    idx     = self.Cursor.y
+    current = self.TextBuffer[idx]
+    pos = len(current)-1
+
+    while true
+        //print("<#aaa>" + current)
+        print self._render_+"\n<"+self.C.modified+"> Editing L"+str(idx+1)+" </#>"+current[0:pos] + "<b><"+self.C.status+"><size=115%>|</size>"+current[pos:pos+1]+"</b>" + current[pos+1:],1
+        key = user_input(char(0), false, true)
+        if key== "BackSpace" then 
+            if pos > 0 then 
+                current = current[0:pos-1] + current[pos:]
+                pos = pos - 1
+            end if
+        else if key == "Delete" then 
+            if pos < len(current) then 
+                current = current[0:pos] + current[pos+1:]
+            end if
+        else if key == "LeftArrow" then 
+            if pos > 0 then pos = pos - 1 
+        else if key == "RightArrow" then 
+            if pos < len(current) then pos = pos + 1 
+        else if key == "F2" then 
+            break
+        else if key != null and len(key) == 1 then 
+            current = current[0:pos] + key + current[pos:]
+            pos = pos + 1
+        else if key == "F1" then 
+            current = current[0:pos] + user_input("<"+self.C.status+">"+current[0:pos]) + current[pos:]
+        end if
+    end while
+
+    if current != null then
+        self.TextBuffer[idx] = current
+        self.Cursor.x = len(current)
+        self.Modified = 1
+        self.StatusMsg = "L" + str(idx+1) + " updated"
+    end if
+end function
+
+Nano._replace_line_ = function
+    print self._render_, 1
+    idx     = self.Cursor.y
+    current = self.TextBuffer[idx]
+    print("<"+self.C.modified+"> Editing L"+str(idx+1)+" </#>")
+    print("<#aaa>" + current)
+    new_line = user_input("<"+self.C.status+"> New content: ")
+    if new_line != null then
+        self.TextBuffer[idx] = new_line
+        self.Cursor.x = len(new_line)
+        self.Modified = 1
+        self.StatusMsg = "L" + str(idx+1) + " updated"
+    end if
+end function
+
+Nano._insert_below_ = function
+    self.TextBuffer.insert(self.Cursor.y + 1, "")
+    self.Cursor.y = self.Cursor.y + 1
+    self.Cursor.x = 0
+    self.Modified = 1
+    self._edit_line_
+end function
+
+Nano._insert_above_ = function
+    self.TextBuffer.insert(self.Cursor.y, "")
+    self.Cursor.x = 0
+    self.Modified = 1
+    self._edit_line_
+end function
+
+
+Nano._find_next_ = function(term, from_line)
+    total = len(self.TextBuffer)
+    i = from_line
+    while i < total
+        if self.TextBuffer[i].indexOf(term) != null then return i
+        i = i + 1
+    end while
+    i = 0
+    while i < from_line
+        if self.TextBuffer[i].indexOf(term) != null then return i
+        i = i + 1
+    end while
+    return -1
+end function
+
+Nano._search_ = function
+    print self._render_, 1
+    term = user_input("<"+self.C.status+">Search: ")
+    if term == "" then return
+    self.SearchTerm = term
+    found = self._find_next_(term, self.Cursor.y + 1)
+    if found >= 0 then
+        self.Cursor.y = found
+        col = self.TextBuffer[found].indexOf(term)
+        if col != null then self.Cursor.x = col else self.Cursor.x = 0
+        self._scroll_to_cursor_
+        self.StatusMsg = "Found '"+term+"' at L"+str(found+1)
+    else
+        self.StatusMsg = "Not found: '"+term+"'"
+    end if
+end function
+
+Nano._search_next_ = function
+    if self.SearchTerm == "" then
+        self._search_
+        return
+    end if
+    found = self._find_next_(self.SearchTerm, self.Cursor.y + 1)
+    if found >= 0 then
+        self.Cursor.y = found
+        col = self.TextBuffer[found].indexOf(self.SearchTerm)
+        if col != null then self.Cursor.x = col else self.Cursor.x = 0
+        self._scroll_to_cursor_
+        self.StatusMsg = "Found at L" + str(found+1)
+    else
+        self.StatusMsg = "Not found: '"+self.SearchTerm+"'"
+    end if
+end function
+
+Nano._goto_line_ = function
+    print self._render_, 1
+    input = user_input("<"+self.C.status+">Go to line: ")
+    num = input.to_int
+    if num == null or num < 1 then
+        self.StatusMsg = "Invalid line number"
+        return
+    end if
+    if num > len(self.TextBuffer) then num = len(self.TextBuffer)
+    self.Cursor.y = num - 1
+    self.Cursor.x = 0
+    self._scroll_to_cursor_
+    self.StatusMsg = "Jumped to L" + str(num)
+end function
+
+
+Nano._show_help_ = function
+    self._clear_
+    print("<b><#0cf> ╔══════════ Nano Help ══════════╗")
+    print("")
+    print("<#888> Navigation")
+    print("<#aaa>   j / ↓        <#eee>Move cursor down one line")
+    print("<#aaa>   k / ↑        <#eee>Move cursor up one line")
+    print("<#aaa>   n            <#eee>Page down")
+    print("<#aaa>   p            <#eee>Page up")
+    print("<#aaa>   g            <#eee>Go to first line")
+    print("<#aaa>   G            <#eee>Go to last line")
+    print("")
+    print("<#888> Editing")
+    print("<#aaa>   Enter        <#eee>Edit current line (replace content)")
+    print("<#aaa>   o            <#eee>Insert new line below cursor")
+    print("<#aaa>   O            <#eee>Insert new line above cursor")
+    print("<#aaa>   Ctrl+K (11)  <#eee>Cut current line to clipboard")
+    print("<#aaa>   Ctrl+U (21)  <#eee>Paste from clipboard below cursor")
+    print("")
+    print("<#888> File")
+    print("<#aaa>   Ctrl+O (15)  <#eee>Save file")
+    print("<#aaa>   Ctrl+X (24)  <#eee>Exit (prompts if unsaved changes)")
+    print("")
+    print("<#888> Search")
+    print("<#aaa>   Ctrl+W (23)  <#eee>Search for text (wraps around)")
+    print("<#aaa>   /            <#eee>Find next occurrence of last search")
+    print("<#aaa>   Ctrl+/ (31)  <#eee>Jump to a specific line number")
+    print("")
+    print("<#888> View")
+    print("<#aaa>   L            <#eee>Toggle line numbers")
+    print("<#aaa>   H            <#eee>Toggle syntax highlighting")
+    print("<#aaa>   Ctrl+G (7)   <#eee>Show this help screen")
+    print("")
+    print("<#888> Press any key to return to editor...")
+    user_input("", false, true)
+end function
+
+
+Nano._exit_ = function
+    if self.Modified then
+        print self._render_, 1
+        ans = user_input("<"+self.C.modified+">Unsaved changes — Save before exit? (y/n/c cancel): ")
+        if ans == "y" or ans == "Y" then
+            self._save_
+            self.Running = 0
+        else if ans == "n" or ans == "N" then
+            self.Running = 0
+        else
+            self.StatusMsg = "Exit cancelled"
+        end if
+    else
+        self.Running = 0
+    end if
+end function
+
+
+Nano._handle_key_ = function(key)
+    if key == null or key == "" then return
+    
+    if key == "LeftCtrl" then 
+        self._handle_key_("Ctrl+"+user_input(char(0), false, true).trim)
+    end if
+    if key == "LeftAlt" then 
+        self._handle_key_("Alt+"+user_input(char(0), false, true).trim)
+    end if
+
+    
+    kc = key.lower 
+    if kc == "ctrl+g" then                      // Ctrl+G: Help
+        self._show_help_
+    else if kc == "ctrl+o" then                // Ctrl+O: Save
+        self._save_
+    else if kc == "ctrl+x" then                // Ctrl+X: Exit
+        self._exit_
+    else if kc == "ctrl+k" then                // Ctrl+K: Cut line
+        self._cut_line_
+    else if kc == "ctrl+u" then                // Ctrl+U: Paste
+        self._paste_
+    else if kc == "ctrl+w" then                // Ctrl+W: Search
+        self._search_
+    else if kc == "ctrl+/" then                // Ctrl+/: Goto line
+        self._goto_line_
+    end if
+    
+    if kc == "alt+l" then                      // Alt+L: Toggle line numbers
+        self.ShowLineNums = not self.ShowLineNums
+        if self.ShowLineNums then self.StatusMsg = "Line numbers ON" else self.StatusMsg = "Line numbers OFF"
+    else if kc == "alt+h" then                // Alt+H: Toggle syntax highlighting
+        self.SyntaxHi = not self.SyntaxHi
+        if self.SyntaxHi then self.StatusMsg = "Syntax highlighting ON" else self.StatusMsg = "Syntax highlighting OFF"
+    end if
+    
+
+    if key == "F1" then   // F1: replace current line\
+        print "Editing line "+str(self.Cursor.y+1)+". Press Enter to save changes."
+        self._replace_line_
+    else if key == "F2" then   // F2: replace current line 
+        self._edit_line_
+    else if key == "O" then   // O: insert line above
+        self._insert_above_
+    else if key == "UpArrow" then             // Move down
+        if self.Cursor.y < len(self.TextBuffer) - 1 then
+            self.Cursor.y = self.Cursor.y + 1
+            self._scroll_to_cursor_
+        end if
+    else if key == "DownArrow" then             // Move up
+        if self.Cursor.y > 0 then
+            self.Cursor.y = self.Cursor.y - 1
+            self._scroll_to_cursor_
+        end if
+    else if key == "PageDown" then             // Page down
+        self.Cursor.y = self.Cursor.y + self.ViewHeight
+        if self.Cursor.y >= len(self.TextBuffer) then
+            self.Cursor.y = len(self.TextBuffer) - 1
+        end if
+        self._scroll_to_cursor_
+    else if key == "PageUp" then             // Page up
+        self.Cursor.y = self.Cursor.y - self.ViewHeight
+        if self.Cursor.y < 0 then self.Cursor.y = 0
+        self._scroll_to_cursor_
+    else if key == "Home" then             // Top of file
+        self.Cursor.y = 0
+        self.Cursor.x = 0
+        self.ViewStart = 0
+        self.StatusMsg = "Top of file"
+    else if key == "End" then             // Bottom of file
+        self.Cursor.y = len(self.TextBuffer) - 1
+        self.Cursor.x = 0
+        self._scroll_to_cursor_
+        self.StatusMsg = "End of file"
+    else if key == "Insert" then             // Insert line below
+        self._insert_below_
+    else if key == "Shift+Insert" then             // Insert line above
+        self._insert_above_
+    else if key == "L" then             // Toggle line numbers
+        self.ShowLineNums = not self.ShowLineNums
+        if self.ShowLineNums then self.StatusMsg = "Line numbers ON" else self.StatusMsg = "Line numbers OFF"
+    else if key == "/" then             // Find next
+        self._search_next_
+    else if key == "?" or key == "h" then  // Inline help
+        self._show_help_
+    end if
+    return key
+end function
+
+
+Nano._run_ = function
+    self.Running = 1
+    last_key = ""
+    self.Ctrl_Lock = false 
+    self.Alt_Lock = false
+
+    while self.Running
+        print self._render_+char(10), 1 
+        key = user_input(char(0), false, true)
+        if key != null then self._handle_key_(key)
+        last_key = key
+    end while
+end function
+
+
+Nano._load_ = function(shell, file)
+    self.Cursor    = {"x":0, "y":0}
+    self.ViewStart = 0
+    self.Modified  = 0
+    self.File      = file
+    self.Filename  = file.name
+    content = file.get_content
+    if content == null or content == "" then
+        self.TextBuffer = [""]
+    else
+        self.TextBuffer = content.split(char(10))
+        if len(self.TextBuffer) == 0 then self.TextBuffer = [""]
+    end if
+    self.StatusMsg = "Opened '"+self.Filename+"' ("+str(len(self.TextBuffer))+" lines)"
+    self._run_
+end function
+
+// ── Public API ────────────────────────────────────────────────────────────────
+
+Nano.Init = function(shell=null)
+    if not shell then shell = get_shell
+    self.shell = shell
+    self.pc = shell.host_computer
+    return self
+end function
+
+Nano.launch = function(filename)
+    if not filename then filename = "untitled.txt"
+    file = self.pc.File(filename)
+    if not file then
+        file = self.pc.File(self.wd + "/" + filename)
+        if not file then
+            self.pc.touch(self.wd, filename)
+            file = self.pc.File(self.wd + "/" + filename)
+            if not file then return {"status":"error","message":"Failed to create file: "+filename}
+        end if
+    end if
+    if file.is_binary then return {"status":"error","message":"Cannot edit binary files with nano: "+filename}
+    self._load_(self.shell, file)
+end function
+
+if program_path.is_match("nano") then
+    Nano.Init(get_shell)
+    Nano.launch()
+end if

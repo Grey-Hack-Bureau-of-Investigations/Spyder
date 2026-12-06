@@ -1,0 +1,30 @@
+Find_Hackshop_CMD = {
+    "name" : "find_hackshop",
+    "alias" : "fhs",
+    "description" : "Finds a hackshop",
+    "usage": "fhs",
+    "short_desc" : "Finds a hackshop",
+    "class" : "utility",
+    "args" : [
+        Kwarg.New("max_tries","number","m").Info("The maximum number of tries to find a hackshop. Default is 100.").Default("100"),
+    ]
+}
+Find_Hackshop_CMD.__run__ = function(Kernel, args)
+    max_tries = args.max_tries
+
+    while max_tries > 0
+        max_tries = max_tries - 1 
+        ip = Ip.randIp(max_tries)
+        if ip isa Error then return ip.trace("Find_Hackshop_CMD")
+        router = get_router(ip)
+        r = router.ping_port(1542)
+        if r and port_info(router, r).is_match("repo") then
+            return {
+                "output":"Hackshop: <b>" + ip + "</b>",
+                "data":ip
+            }
+        end if
+    end while 
+
+    return Error.New("HackshopNotFound","Failed to find a hackshop after "+str(args.max_tries)+" tries.","Find_Hackshop_CMD.__run__")
+end function

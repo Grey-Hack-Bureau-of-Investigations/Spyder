@@ -1,0 +1,20 @@
+RenameCMD={"name":"rename","alias":"rn","category":"file"}
+    RenameCMD.args=[
+        Arg.New("path","path").Alias("p").Info("The target file or directory to rename").Required(true),
+        Arg.New("newname","string").Alias("n").Info("The new name for the file or directory").Required(true)
+        ]
+    RenameCMD.short_desc="Rename a file or directory."
+    RenameCMD.description="Renames a specified file or directory to a new name."
+    RenameCMD.usage="rename -p <path> -n <newname>"
+    RenameCMD.requirements={"object":"file"}
+    RenameCMD.password=0
+    RenameCMD.__run__=function(session,args)
+        target_path=args.path
+        target_file=session.disk.grab_file(target_path)
+        if target_file isa Error then return target_file.trace("RENAMECMD")
+        if not target_file isa File then return Error.New(1,"Unable to locate specified target path","CMD:RENAME")
+        result=target_file.rename(args.newname)
+        if result isa Error then return result.trace("CMD:RENAME")
+        session.disk.update()
+        return {"output":"Successfully renamed "+target_file.name+" to "+args.newname,"data":args.newname}
+    end function

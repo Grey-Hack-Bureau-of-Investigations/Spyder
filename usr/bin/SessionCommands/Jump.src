@@ -1,0 +1,39 @@
+// @ignore-file unresolved-reference
+JumpCMD = {
+    "name":"jump",
+    "alias":"j",
+    "description":"initalize a session as a system and upload required files in the proccess as a all in one operation",
+    "usage":"jump [options]",
+    "short_desc":"build and launch a session as system",
+    "requirements":{"ClassValue":1.5},
+    "args":[
+        Arg.New("path","path","destination for jump files and libs")
+    ]
+}
+
+JumpCMD.__run__ = function(session,args)
+    if not session.Shell or session.Shell isa Error then return Error.New("InvalidSession","Session shell is not available or is in error state.","JumpCMD.__run__")
+
+    metaxploit = Kernel.Libraries.metaxploit.path
+
+    up = session.disk.writeable_folders
+    if len(up) > 0 then up = up[0] else return Error.New("NoWriteableFolder","No writeable folder available in the session.","JumpCMD.__run__")
+
+    upload = Kernel.System.Shell.download(metaxploit, up.path,session.Shell.obj)
+    if upload isa Error then return upload.trace("JumpCMD.__run__")
+    logger.debug("Upload completed successfully: "+upload, "JumpCMD")
+
+    system = System.import(session.Shell)
+    if system isa Error then return system.trace("JumpCMD.__run__")
+    er = system.Initate
+    Cloud.ActiveSession = system
+    Cloud.ActiveSession = system
+    if er isa Error then return er.trace("JumpCMD.__run__")
+
+    
+    return {
+        "output": "Jump completed successfully",
+        "data":system,
+        "update": true
+    }
+end function

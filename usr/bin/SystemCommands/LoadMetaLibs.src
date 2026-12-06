@@ -1,0 +1,18 @@
+LoadMetalibsCMD = {
+    "name":"loadmetalibs",
+    "alias":"loadmeta",
+    "category":"system",
+    "short_desc":"Load meta libraries into the current session",
+    "usage":"loadmetalibs <library>",
+    "description":"Load meta libraries into the current session from the session current metaxploit library",
+    "requires":{"ClassValue":2},
+    "args":[]
+}
+LoadMetalibsCMD.__run__ = function(session,args)
+    if not session.hasIndex("Libraries") then return Error.New("AttributeError","Current session does not have Libraries attribute","LoadMetaLibs")
+    if not session.Libraries.metaxploit then return Error.New("AttributeError","Current session does not have metaxploit library loaded","LoadMetaLibs")
+    if not session isa System then return Error.New("TypeError","Current session is not a System instance","LoadMetaLibs")
+    error = session.ReloadMetaLibs()
+    if error isa Error then return error.trace("LoadMetaLibs")
+    return {"output":"Meta libraries reloaded successfully.", "data":session, "update":true}
+end function

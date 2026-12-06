@@ -1,0 +1,21 @@
+ChownCMD = {"name":"change_owner","alias":"chown","category":"file"}
+    ChownCMD.args = [
+        Arg.New("path","path").Alias("-p").Info("Path to the file or folder to change ownership").Required,
+        Arg.New("owner","string").Alias("-o").Info("New owner for the file or folder").Required,
+        Kwarg.New("recursive","bool").Alias("-r").Info("Recursively change ownership for all files and folders within the specified path").Default(false)
+        ]
+    ChownCMD.short_desc = "Change the owner and group of a file or folder."
+    ChownCMD.description = "Changes the owner and group of a specified file or folder. Useful for managing file permissions and access control."
+    ChownCMD.usage = "chown [-p <path>] [-o <owner>] [-g <group>]"
+    ChownCMD.requirements = {"file":"object"}
+    ChownCMD.password = false
+    ChownCMD.__run__ = function(session, args)
+        
+        file = session.disk.grab_file(args.path)
+        if file isa Error then return file.trace("CMD:CHOWN")
+        if not file isa File then return Error.New("DiskError","Unable to locate specified path","CMD:CHOWN")
+        if not file.is_folder then return Error.New("CommandError","Specified path is not a folder","CMD:CHOWN")
+        result = file.set_owner(args.owner,args.recursive)
+        if result isa Error then return result.trace("CMD:CHOWN")
+        return {"output":"Successfully changed ownership of "+file.name+" to "+args.owner, "data":file.owner}
+    end function

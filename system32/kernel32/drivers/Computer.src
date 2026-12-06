@@ -1,0 +1,480 @@
+// @ignore-file annotation-signature-mismatch
+Computer = {}
+    // Create new Computer object with a computer or shell 
+    Computer.New = function(obj=null,dont_store=false)
+        if obj.hasIndex("obj") then obj = obj.obj
+        if typeof(obj) == "shell" then obj = obj.host_computer
+        if typeof(obj) != "computer" then return Error.New("InvalidArgument","Computer.New requires a computer object or shell object as an argument.","Computer.New")
+        ip = obj.public_ip
+        lan = obj.local_ip
+        if Cloud.EnsureObjectPath(ip,lan,"computer") isa Error then
+            return Error.New("StorageError","Failed to initialize cloud path for computer object","Computer.New")
+        end if
+
+        pc = new Computer
+        pc.classID = "computer"
+        pc.type = "custom_computer"
+        pc.obj = obj
+        pc.root_pid = null
+        //if get_custom_object.hasIndex("Root_launch_proccess") then pc.root_pid = get_custom_object.Root_launch_proccess
+        logger.debug("Initializing Computer object with IP: "+ip+" and LAN: "+lan, "Computer")
+        pc.rootfile = File.New(obj.File("/"))
+        logger.debug("Root file initialized, creating Disk object for computer...", "Computer")
+        pc.disk = Disk.New(pc.rootfile,obj.public_ip,obj.local_ip,dont_store)
+        
+        pc.user = pc.disk.whoami
+
+        pc.get_ports = function; return get_ports(self.obj); end function
+        pc.network_gateway = function; return network_gateway(self.obj); end function   
+        pc.get_name = function; return get_name(self.obj); end function
+        pc.name = pc.get_name
+        logger.debug("Computer object created with name: "+pc.name + " for user: "+pc.user, "Computer")
+        pc.gateway = function; return network_gateway(self.obj); end function
+    
+        pc.Bad_Obj = function; return Error.New("BadInput","Command Requires a Computer Object to be ran","Computer"); end function
+        pc.protected = ["dsession","kernel_task","Xorg"]
+        pc.procs
+        pc.random = new Random
+        pc.random.init(hash(current_date))
+        pc.uuid =  pc.bios_serial
+        if not dont_store then
+            if Cloud.ObjectExists(ip,lan,"computer",pc.user) then
+                logger.debug("Computer object already exists in cloud for this user, returning existing object.", "Computer")
+                return Cloud.GetObject(ip,lan,"computer",pc.user)
+            end if
+            Cloud.StoreObject(ip,lan,"computer",pc.user,pc)
+            globals.Cloud = Cloud
+            logger.debug("Computer object created and stored in cloud with UUID: "+pc.uuid, "Computer")
+        end if 
+
+        return pc 
+    end function
+
+    // 1 for active internet 0 for no connection
+    // @r{computer} 
+    // @returns {bool}
+    Computer.has_connection = function
+            if self.sanity then return self.Bad_Obj
+        return is_network_active(self.obj)
+    end function
+
+    Computer.Disk = function
+        if self.sanity then return self.Bad_Obj
+        return self.disk
+    end function
+
+    Computer.File = function(pth, no_r=true)  
+        if self.sanity then return self.Bad_Obj
+        ret = self.obj.File(pth)
+        if ret != null then  
+            return File.New(ret,no_r) 
+        else 
+            return Error.New("NotFound","File not found: "+pth,"Computer.File")
+        end if 
+    end function
+    // folder into folder 
+    // file over file 
+
+    Computer.bios_serial = function()
+        return UuidGenerator(rnd*2000000000,self.get_name+self.local_ip+self.public_ip+self.disk.user,16)
+    end function
+
+    Computer.silent_remove = function(pth)
+        if pth isa string then target = self.disk.grab_file(pth)
+        if pth isa File then target = pth
+        if target isa Error then return Error.New("NotFound","File/Folder not found: "+pth,"silent_remove")
+        if target.is_folder then 
+            res = target.move(target.path, target.name)
+            if res isa Error then return res.trace("silent_remove") else return Success.New("Successfully removed "+target.name+" from the system.")
+        else
+            writable = self.disk.writeable_folders
+            if len(writable) == 0 then 
+                return Error.New("PermissionError","No writeable folders available on disk to perform delete operation.","silent_remove")
+            else 
+                writable = writable.reverse 
+                writable = writable[0]
+                try = self.create_folder(writable.path,md5(target.name))
+                
+                if try isa Error and not try.msg.is_match("already exists") then 
+                    return Error.New("PermissionError","Failed to create temporary folder for delete operation: "+try.msg,"silent_remove")
+                else 
+                    logger.debug("Temporary folder creation | folder: "+writable.path+" name: "+target.name, "Computer")
+                end if
+                if try isa File then temp = try else temp = self.disk.grab_file(writable.path + "/" + md5(target.name))
+                logger.debug("Temporary folder retrived", "Computer")
+                if temp isa Error then 
+                    return Error.New("PermissionError","Failed to use temporary folder creation to delete target file/folder:" + try.msg,"silent_remove")
+                else 
+                    try = target.move(temp.path, target.name)
+                    if try isa Error then 
+                        return Error.New("PermissionError","Failed to move target file/folder to temporary location for delete operation.","silent_remove")
+                    else 
+                        result = temp.move(temp.path, temp.name)
+                        if result isa Error then return result.trace("silent_remove")
+                        self.disk = Disk.New(self.obj)
+
+                        return Success.New("Successfully removed "+target.name+" from the system.")
+                    end if
+                end if
+            end if
+        end if 
+    end function
+
+    Computer.clear_logs = function
+        if self.sanity then return self.Bad_Obj
+        var = self.disk.grab_file("/var")
+        if var isa Error then return var.trace("Computer.clear_logs")
+        if var.has_permission("w") then 
+            write_folder = self.disk.random_dir("/",true)
+            if write_folder isa Error then return write_folder.trace("Computer.clear_logs")
+            e = self.touch(write_folder.path,"system.log")
+            if e isa Error then return e.trace("Computer.clear_logs")
+            if not e isa File then return Error.New("FileError","Failed to create system log file.","Computer.clear_logs")
+            e = e.move("/var")
+            if e isa Error then return e.trace("Computer.clear_logs")
+            self.disk.update
+        else 
+            return Error.New("PermissionError","Failed to clear system logs due to insufficient permissions.","Computer.clear_logs")
+        end if
+
+
+        return Success.New("System logs cleared successfully.")
+    end function
+
+    // Method of Computer and returns what interface its using 
+    // @returns {WIFI | ETHERNET}
+    Computer.public_ip = function
+        if self.sanity then return self.Bad_Obj
+        if self.has_connection then return self.obj.public_ip else return "0.0.0.0"
+    end function
+    Computer.local_ip = function
+        if self.sanity then return self.Bad_Obj
+        if self.has_connection then return self.obj.local_ip else return "0.0.0.0"
+    end function
+    Computer.net_card = function
+        return active_net_card(self.obj)
+    end function
+
+    Computer.close_program = function(pid=0, force=false, kill_all=false)
+        if self.sanity then return self.Bad_Obj
+        if not pid and not kill_all then return Error.New("MissingParameter","You must provide a PID to close a program","close_program")
+        if pid isa string then pid = pid.to_int
+        failed = []
+        killed = []
+        if kill_all then 
+            for p in self.procs.ps
+                if p.pid == self.root_pid then continue 
+                if p.protected and not force then continue
+                t = close_program(self.obj,p.pid.val)
+                if t isa string then failed.push(Error.New("ComputerError",t,"close_program")) else killed.push(p)
+            end for
+        else 
+            if self.protected.indexOf(str(pid)) != null or pid == self.root_pid then 
+                if not force then return Error.New("ProtectedProcess","Cannot close protected process without force flag.","close_program")
+            end if
+            t = close_program(self.obj,pid)
+            if t isa string then return Error.New("ComputerError",t,"close_program")
+            if t == 1 then return 1 else return Error.New("UnknownError","Unknown error occured when trying to close program with PID: "+str(pid),"close_program")
+        end if 
+        return {"killed":killed,"failed":failed}
+    end function
+    Computer.get_ports = function
+        if self.sanity then return self.Bad_Obj
+
+        if self.has_connection then return get_ports(self.obj) else return Error.New("NoInternet","Method requires a active net connection","get_ports")
+    end function
+    // Will Return a custom File object if found
+
+    //Update Disk 
+    Computer.create_folder = function(pth,name=null)
+        if self.sanity then return self.Bad_Obj
+        logger.debug("create_folder("+pth+","+str(name)+")", "Computer")
+        if not name then name = child_name(pth)
+        num = create_folder(self.obj,pth,name)
+        if pth == "/" then pth = pth+name else pth = pth+"/"+name
+        if num != 1 then 
+            logger.debug("Failed to create folder: "+pth, "Computer")
+            return Error.New("ComputerError","Failed To Create Folder: "+str(num),"Computer.create_folder") 
+        else 
+            self.disk.update(self.File(pth))
+            logger.debug("Folder created successfully: "+pth, "Computer")
+            return self.File(pth)
+        end if 
+    end function
+
+    Computer.temp_folder = function(dir=null,owner="guest",group="guest")
+        if self.sanity then return self.Bad_Obj
+        if dir == null then write = self.disk.random_dir(null,true) else write = self.File(dir)
+        if write isa Error then return write.trace("Computer.temp_folder")  
+        folder = null 
+        //if owner == "rce" then owner = "guest"
+
+        while not folder isa File
+            name_start = floor(self.random.Next(Grey_Time))
+            file_name = "."+NumToHex(name_start) 
+            if owner == "rce" then 
+                file_name = file_name + ".rce"
+            else if owner == "jump" then 
+                file_name = file_name + ".jump"
+            else if owner == "tmp" then 
+                file_name = file_name + ".tmp"
+            end if
+            folder = self.create_folder(write.path,file_name)
+            if folder isa Error then
+                if folder.msg.indexOf("exists") != null then continue
+                return folder.trace("Computer.temp_folder")
+            end if 
+            if not folder isa File then return Error.New("CodeFault","File failed to return correctly.","Computer.temp_file")
+            break 
+        end while 
+
+        if folder isa Error then return folder.trace("Computer.temp_folder")
+        ///err = folder.set_owner(owner)
+        ///if err isa Error then return err.trace("Computer.temp_folder")
+        ///err = folder.set_group(group,true)
+        ///if err isa Error then logger.error(err.trace("Computer.temp_folder"))
+        self.disk.update(folder)
+        return folder
+    end function
+
+    Computer.temp_file = function(dir,Owner="guest",Group="guest",text="")
+        if self.sanity then return self.Bad_Obj
+        if Owner == "" then Owner = "tmp"
+        if Group == "" then Group = "tmp"
+        write = self.File(dir)
+        if write isa Error then return write.trace("Computer.temp_file")
+        if not write.is_folder then return Error.New("InvalidDirectory","The specified path is not a folder.","Computer.temp_file")
+       
+        file = null 
+        while not file isa File
+            name_start = floor(self.random.Next(Grey_Time))
+            file_name = NumToHex(name_start)
+            if Owner == "rce" then 
+                file_name = file_name + ".src"
+                Owner = "guest"
+            end if
+
+            file = self.touch(write.path,file_name,text)
+            if file isa Error then
+                if file.msg.indexOf("exists") != null then continue
+                return file.trace("Computer.temp_file")
+            end if 
+            if not file isa File then return Error.New("CodeFault","File failed to return correctly.","Computer.temp_file")
+            break 
+        end while 
+        // only file owner can change the group so must do this first
+        ///err = file.set_group(Group)
+        ///if err isa Error then logger.error(err.trace("Computer.temp_file"))
+
+        ///err = file.set_owner(Owner)
+        ///if err isa Error then logger.error(err.trace("Computer.temp_file"))
+        
+        logger.debug("File created successfully: "+file.path+", adding to disk.", "Computer")
+        self.disk.update(file)
+        return file
+    end function
+    Computer.is_network_active = function
+        if self.sanity then return self.Bad_Obj
+        return is_network_active(self.obj)
+    end function
+    Computer.touch = function(pth,nm=null,content="")
+        if self.sanity then return self.Bad_Obj
+        if nm == null then nm = pth.split("\/")[-1]
+        if pth == false then nm = self.disk.random_dir(null,true)
+        logger.debug("touch("+pth+"/"+nm+")", "Computer")
+        if not pth isa string and pth.hasIndex("path") then pth = pth.path
+        
+        ret = touch(self.obj, pth,nm)
+        
+        if ret != 1 then return Error.New("ComputerError","Failed to create file: "+ret,"Computer.touch")
+        logger.debug("File created successfully: "+pth+"/"+nm, "Computer")
+        if content == "" then return self.File(pth+"/"+nm)
+        file = self.disk.grab_file(pth+"/"+nm)
+        if file isa Error then return file.trace("Computer.touch")
+        file.set_content(content)
+        self.disk.update(file)
+        
+        return file
+    end function
+    Computer.show_procs = function
+        if self.sanity then return self.Bad_Obj
+        ret=show_procs(self.obj)
+        if ret == null then return Error.New("TypeError","Recived invald objects or argument BugID -- #CPT009","touch") else return ret 
+    end function
+    // @description Returns a `string` containing all network devices available on the computer, with each item providing information about the interface name, chipset, and whether monitoring support is enabled. If an invalid computer object is passed, this method will return null.
+    // @example (network_devices(Computer))
+    Computer.network_devices = function
+        if self.sanity then return self.Bad_Obj
+        ret = network_devices(self.obj)
+        devices = {"wlan0":false,"eth0":false,"wlan1":false,"eth1":false}
+        dev = {"interface":null,"chipset":null,"monitoring":null}
+        if ret == "" then 
+            return Error.New("ComputerError","No network devices found.","network_devices")
+        else 
+            devs = ret.split(char(10))
+            for d in devs 
+                if d == "" then continue
+                parts = d.split(" ")
+                r = new dev
+                r.interface = parts[0]
+                r.chipset = parts[1]
+                r.monitoring = parts[2]
+                devices[r.interface] = r
+            end for
+            return devices
+        end if
+    end function
+
+    Computer.change_password = function(user,new_passowrd)
+        if self.sanity then return self.Bad_Obj
+        if len(new_passowrd) > 15 or len(new_passowrd) <= 0 then return Error.New("InputError","New Password must be 1-15 char in lenth","change_password")
+        ret = change_password(self.obj,user,new_passowrd)
+        if ret isa string then return Error.New("ComputerError",ret,"change_password")
+        if ret == 1 then return Success.New("Password for user "+user+" changed successfully.") else return Error.New("UnknownError","Unknown error occured when trying to change password for user: "+user,"change_password")
+    end function
+ 
+    // @returns {router} Router Object
+    Computer.get_router = function
+        if self.sanity then return self.Bad_Obj
+        if not self.has_connection then return Error.New("NoInternet","No active internet connection detected.","get_router")
+        return get_router(self.obj.public_ip)
+    end function
+
+    //returns {"ps":[ps],"stats":{"mem":mem,"cpu":mem,"num":len(p)}}
+    Computer.procs = function
+        if self.sanity then return self.Bad_Obj
+        p = show_procs(self.obj)
+        if p.indexOf("\n") != null then 
+            p = p.split("\n")[1:]
+        else if p.indexOf(char(10)) != null then 
+            p = p.split(char(10))[1:]
+        else if p.indexOf(char(13)) != null then 
+            p = p.split(char(13))[1:]
+        else 
+            return {"ps":[],"stats":{"mem":0,"cpu":0,"num":0}}
+        end if
+        
+        if len(p) == 0 then return {"ps":[],"stats":{"mem":0,"cpu":0,"num":0}}
+        ps = []
+        cpu = 0
+        mem  = 0 
+        for x in p
+            if len(x) ==0 then continue
+            c = x.split(" ") 
+            cpu_p = c[2]
+            mem_p = c[3]
+            cpu = cpu + val(cpu_p[:-1])
+            mem = mem + val(mem_p[:-1])
+            if c[4] == program_path.split("/")[-1] then 
+                if self.root_pid == null then self.root_pid = c[1] else self.protected.push(c[1])
+            end if
+            pss = {
+                "user":c[0],
+                "pid":c[1],
+                "cpu":val(c[2][:-1]),
+                "mem":val(c[3][:-1]),
+                "command":c[4],
+                "protected":(self.protected.indexOf(c[4])!=null or self.protected.indexOf(c[1])!=null or c[1] == self.root_pid)
+                }
+            ps.push(pss)
+        end for
+        if self.root_pid == null and len(ps)>0 then 
+            self.root_pid = ps[-1].pid
+        else 
+            self.root_pid = "0000"
+        end if 
+        return {"ps":ps,"stats":{"mem":mem,"cpu":cpu,"num":len(p)}}
+    end function
+    Computer.create_user = function(user,password="")
+        if self.sanity then return self.Bad_Obj
+        if len(password.replace("[A-z0-9]","")) != 0 then return Error.New("InputError","Password can only be alphanumeric A-z 0-9. No special char allowed.","create_user")
+        if len(password) > 15 then return Error.New("InputError","Password cannot be longer than 15 characters.","create_user")
+        add = create_user(self.obj,user,password)
+        if add isa string then return Error.New("ComputerError","Error Creating User: "+add,"create_user")
+        if add == 1 then return true 
+    end function   
+    Computer.delete_user = function(user,removehome=false)
+        if self.sanity then return self.Bad_Obj
+        del = delete_user(self.obj,user,removehome)
+        if del isa string then return Error.New("ComputerError","Error Deleting User: "+del,"delete_user")
+        if del == 1 then return true 
+    end function
+    Computer.create_group = function(user,group)
+        if self.sanity then return self.Bad_Obj
+        if user == null or group == null then return Error.New("InputError","Both user and group parameters are required.","create_group")
+        if not group.is_alphanumeric then return Error.New("InputError","Group names can only be alphanumeric A-z 0-9 and underscores.","create_group")
+        create = create_group(self.obj,user,group)
+        if create isa string then return Error.New("ComputerError","Error Creating Group: "+create,"create_group")
+        if create == 1 then return true
+    end function
+    Computer.delete_group = function(user,group)
+        if self.sanity then return self.Bad_Obj
+        del = delete_group(self.obj,user,group)
+        if del isa string then return Error.New("ComputerError","Error Deleting Group: "+del,"delete_group")
+        if del == 1 then return true 
+    end function
+    Computer.groups = function(user)
+        if self.sanity then return self.Bad_Obj
+        return groups(self.obj,user)
+    end function
+
+    Computer.wifi_networks = function(ifc="wlan0")
+        if self.sanity then return self.Bad_Obj
+        logger.debug("Fetching WIFI networks for interface: "+ifc, "Computer")
+        networks = wifi_networks(self.obj,ifc)
+        items = []
+        logger.debug("Found WIFI networks: "+networks, "Computer")
+        for network in networks
+            if network == "" then continue  // Skip empty network entries
+            net = network.split(" ")
+            item = {}
+            item.bssid = net[2]
+            item.pwr = net[1]
+            item.essid = net[0]
+            items.push(item)
+        end for
+        return items
+    end function
+    
+    Computer.connect_ethernet = function(device,ipaddress="",gateway="")
+        if self.sanity then return self.Bad_Obj
+        if not is_lan_ip(ipaddress) then return Error.New("InputError","Provided IP Address is not a valid LAN IP.","connect_ethernet")
+        if not is_lan_ip(gateway) then return Error.New("InputError","Provided Gateway Address is not a valid LAN IP.","connect_ethernet")
+        output = connect_ethernet(self.obj,device,ipaddress,gateway)
+        if output isa string then return Error.New("ConnectionError",output,"connect_ethernet")
+        self.local_ip = self.obj.local_ip
+        self.public_ip = self.obj.public_ip
+        self.gateway = self.obj.network_gateway
+        return true
+    end function
+    // Will return false for wrong password otherwise true on success and Error on failure
+    Computer.connect_wifi = function(device,essid,bssid,password="")
+        if self.sanity then return self.Bad_Obj
+        output = connect_wifi(self.obj,device,essid,bssid,password)
+        if output isa string then 
+            if output.is_match("password") then return false 
+            return Error.New("ConnectionError",output,"connect_wifi")
+        end if 
+        self.local_ip = self.obj.local_ip
+        self.public_ip = self.obj.public_ip
+        self.gateway = self.obj.network_gateway
+        return true
+    end function
+    Computer.active_net_card = function
+        if self.sanity then return self.Bad_Obj
+        return active_net_card(self.obj)
+    end function
+
+    Computer.sanity = function
+        if typeof(self.obj) != "computer" then return true else return false 
+    end function
+    Computer.reboot = function(safe_mode=false)
+        if self.sanity then return self.Bad_Obj
+        return reboot(self.obj,safe_mode)
+    end function
+
+    Computer.get_users = function 
+        if self.sanity then return self.Bad_Obj
+        return self.disk.users
+    end function 
+    

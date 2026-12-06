@@ -1,0 +1,39 @@
+InitiateSystemCMD = {
+    "name":"initiate",
+    "alias":"init",
+    "category":"session",
+    "short_desc":"Read system metadata from the active shell session.",
+    "usage":"initiate-system",
+    "description":"Report the active shell session's host metadata without changing the session.",
+    "args":[],
+    "requires":{"ClassValue":1.5}
+}
+
+InitiateSystemCMD.__run__ = function(session,args)
+    if not (session isa map) then return Error.New("InputError","Select a shell session first.","InitiateSystemCMD")
+    if session.ClassValue == 2 then return Error.New("InvalidSession","You cannot initiate a system. Its already done.","InitiateSystemCMD")
+    shell_object = null
+    if session.hasIndex("obj") then shell_object = session.obj
+    if typeof(shell_object) != "shell" and session.hasIndex("shell") then shell_object = session.shell
+    if typeof(shell_object) != "shell" then return Error.New("InvalidArgument","The active session does not contain a shell.","InitiateSystemCMD")
+
+    metadata = {
+        "uuid":session.uuid,
+        "user":session.user,
+        "dir":session.dir,
+        "home_dir":session.home_dir,
+        "ip":session.ip,
+        "lan":session.lan
+    }
+    // for debuging 
+    logger.debug("Session metadata: " + Utilities.table_print(metadata), "InitiateSystemCMD")
+    custom_shell = session.Shell
+    if not (custom_shell isa Shell) then custom_shell = Shell.New(shell_object)
+    if custom_shell isa Error then return custom_shell.trace("InitiateSystemCMD")
+    system = System.import(custom_shell)
+    if system isa Error then return system.trace("InitiateSystemCMD")
+    err = system.Initate
+    if err isa Error then return err.trace("InitiateSystemCMD")
+
+    return {"output":"Session Initiated:"+system.uuid,"data":system}
+end function

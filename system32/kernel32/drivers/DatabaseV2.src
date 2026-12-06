@@ -1,0 +1,959 @@
+// @ignore-file unresolved-reference
+Database = {}
+Database.Data = {}
+Database.Schemas = {}
+Database.format = "SPIDERDB2" + char(28)
+Database.source = "/sys/spider/db"
+
+Database.new_table = char(28)
+Database.new_group = char(29)
+Database.new_record = char(30)
+Database.new_unit = char(31)
+
+Database.start_list = char(2)
+Database.stop_list = char(3)
+Database.int_code = char(18)
+Database.string_code = char(19)
+Database.escape_code = char(27)
+
+Database.control_codes = [
+    Database.start_list,
+    Database.stop_list,
+    Database.int_code,
+    Database.string_code
+]
+
+
+Database._init = false 
+Database.shell =null
+Database.computer = null
+
+Database.init =function(shell=null)
+    if self._init then return self
+    if shell == null then shell = Shell.New(get_shell)
+    if shell isa Shell then 
+        self.shell = shell
+    else 
+        self.shell = Shell.New(get_shell)
+    end if
+    if self.shell isa Error then return self.shell.trace("DatabaseInit")
+    self.computer = self.shell.Computer
+    if self.computer isa Error then return self.computer.trace("DatabaseInit")
+
+    if not self.computer.obj.File(self.source) then 
+        
+        r = self.computer.create_folder(parent_path(self.source),child_name(self.source))
+        if r isa Error then return r.trace("DatabaseInit")
+        
+    end if 
+    source = self.computer.obj.File(self.source)
+    if source == null or not source.is_folder then return Error.New("InvalidPath","Database source must be a folder: " + self.source,"DatabaseInit")
+    self.Data = {}
+    self.Schemas = {}
+    self._init = true
+    logger.debug("Database initialized successfully at: " + self.source,"Database")
+    return self
+end function 
+
+// Rows are maps after a schema is assigned. Legacy tables retain lists.
+Database.fail = function(message)
+    return Error.New("DatabaseError", message, "Database")
+end function
+
+Database.has_database = function(DatabaseName)
+    return self.Data.hasIndex(DatabaseName)
+end function
+
+Database.has_table = function(DatabaseName, TableName)
+    if not self.Data.hasIndex(DatabaseName) then return false
+    return self.Data[DatabaseName].hasIndex(TableName)
+end function
+
+Database.has_record = function(db, table, id)
+    if not self.has_table(db, table) then return false
+    return self.Data[db][table].hasIndex(id)
+end function
+// will probly break
+Database.has_entry = function(db, table, column, value)
+    if not self.has_table(db, table) then return false
+    for record in self.Data[db][table].indexes
+        ent = self.Data[db][table][record]
+        if ent.hasIndex(column) and ent[column] == value then
+            return true
+        end if
+    end for
+    return false
+end function
+
+Database.create_database=function(Name)
+    if not self._init then
+        initialized = self.init()
+        if initialized isa Error then return initialized
+    end if
+    logger.debug("Creating/Loading database: " + Name,"Database")
+    if self.has_database(Name) then return Error.New("DatabaseExists","Database already exists: " + Name,"Database.Create")
+    if self.computer.obj.File(self.source + "/" + Name) == null then
+        folder = self.computer.create_folder(self.source,Name)
+        if folder isa Error then return folder.trace("Database.Create")
+    end if
+    self.Data[Name] = {}
+    self.Schemas[Name] = {}
+    return Success.New("Database created successfully: " + Name)
+end function
+
+// Validate and copy column names. Empty schema is reserved for legacy tables.
+Database.check_columns = function(columns)
+    if not columns isa list then return self.fail("Columns must be a list")
+    if len(columns) == 0 then return self.fail("At least one column is required")
+    seen = {}
+    result = []
+    for col in columns
+        if not col isa string then return self.fail("Column must be a string")
+        if col == "" then return self.fail("Empty column name")
+        if seen.hasIndex(col) then return self.fail("Duplicate column: " + col)
+        seen[col] = true
+        result.push(col)
+    end for
+    return result
+end function
+
+Database.create_table = function(db, table, columns=null)
+    if not self.has_database(db) then return self.fail("Database not found: " + db)
+    if self.has_table(db, table) then return self.fail("Table already exists: " + table)
+    schema = []
+    if columns != null then
+        schema = self.check_columns(columns)
+        if schema isa Error then return schema
+    end if
+    self.Data[db][table] = {}
+    self.Schemas[db][table] = schema
+    return Success.New("Table created: " + table)
+end function
+
+Database.get_columns = function(db, table)
+    if not self.has_table(db, table) then return self.fail("Table not found: " + table)
+    result = []
+    for col in self.Schemas[db][table]
+        result.push(col)
+    end for
+    return result
+end function
+
+// Convert a list or named map to an independent named row (or legacy list).
+Database.normalize = function(columns, record)
+    values = []
+    if record isa list then
+        values = record
+    else if record isa map then
+        if len(columns) == 0 then return self.fail("Assign columns first")
+        if len(record.indexes) != len(columns) then return self.fail("Incorrect field count")
+        for col in columns
+            if not record.hasIndex(col) then return self.fail("Missing column: " + col)
+            values.push(record[col])
+        end for
+    else
+        return self.fail("Record must be a map or list")
+    end if
+    if len(columns) > 0 and len(values) != len(columns) then return self.fail("Incorrect field count")
+    // Round trip also validates supported types and copies nested lists.
+    encoded = self.encode_value(values)
+    if encoded isa Error then return encoded
+    copied = self.decode_complete(encoded)
+    if copied isa Error then return copied
+    if len(columns) == 0 then return copied
+    result = {}
+    i = 0
+    for col in columns
+        result[col] = copied[i]
+        i = i + 1
+    end for
+    return result
+end function
+
+Database.row_values = function(columns, row)
+    checked = self.normalize(columns, row)
+    if checked isa Error then return checked
+    if len(columns) == 0 then return checked
+    values = []
+    for col in columns
+        values.push(checked[col])
+    end for
+    return values
+end function
+
+// One-time migration, preserving existing IDs. No changes on validation failure.
+Database.define_schema = function(db, table, columns)
+    if not self.has_table(db, table) then return self.fail("Table not found: " + table)
+    schema = self.check_columns(columns)
+    if schema isa Error then return schema
+    old = self.Schemas[db][table]
+    if len(old) > 0 then
+        if self.encode_value(old) == self.encode_value(schema) then return true
+        return self.fail("Table already has a different schema")
+    end if
+    converted = {}
+    for id in self.Data[db][table].indexes
+        row = self.normalize(schema, self.Data[db][table][id])
+        if row isa Error then return row
+        converted[id] = row
+    end for
+    self.Data[db][table] = converted
+    self.Schemas[db][table] = schema
+    return true
+end function
+
+// Generated IDs hash the entire typed row. Explicit IDs are also supported.
+Database.insert = function(db, table, record, id=null)
+    if not self.has_table(db, table) then return self.fail("Table not found: " + table)
+    columns = self.Schemas[db][table]
+    row = self.normalize(columns, record)
+    if row isa Error then return row
+    values = self.row_values(columns, row)
+    if values isa Error then return values
+    if id == null then id = md5(self.encode_value(values))
+    if not id isa string then return self.fail("ID must be a string")
+    if id == "" then return self.fail("Empty ID")
+    if self.has_record(db, table, id) then return self.fail("Record already exists: " + id)
+    self.Data[db][table][id] = row
+    return id
+end function
+
+// Old API: duplicate IDs remain a no-op; retains original success convention.
+Database.add_records = function(db, table, Record)
+    if not self.has_table(db, table) then return self.fail("Table not found: " + table)
+    values = self.row_values(self.Schemas[db][table], Record)
+    if values isa Error then return values
+    id = md5(self.encode_value(values))
+    if self.has_record(db, table, id) then return true
+    result = self.insert(db, table, Record, id)
+    if result isa Error then return result
+    return Success.New("Record added: " + id)
+end function
+
+Database.fetch_record = function(db, table, id)
+    if not self.has_record(db, table, id) then return self.fail("Record not found: " + id)
+    return self.normalize(self.Schemas[db][table], self.Data[db][table][id])
+end function
+
+Database.fetch_records = function(db, table)
+    if not self.has_table(db, table) then return self.fail("Table not found: " + table)
+    rows = {}
+    for id in self.Data[db][table].indexes
+        row = self.fetch_record(db, table, id)
+        if row isa Error then return row
+        rows[id] = row
+    end for
+    return rows
+end function
+
+// AND-match exact typed values, including lists. Empty criteria matches all.
+Database.find = function(db, table, criteria=null)
+    if not self.has_table(db, table) then return self.fail("Table not found: " + table)
+    if criteria == null then criteria = {}
+    if not criteria isa map then return self.fail("Criteria must be a map")
+    columns = self.Schemas[db][table]
+    if len(columns) == 0 then return self.fail("Assign columns first")
+    wanted = {}
+    for col in criteria.indexes
+        exists = false
+        for name in columns
+            if name == col then exists = true
+        end for
+        if not exists then return self.fail("Unknown column: " + col)
+        encoded = self.encode_value(criteria[col])
+        if encoded isa Error then return encoded
+        wanted[col] = encoded
+    end for
+    result = {}
+    for id in self.Data[db][table].indexes
+        row = self.Data[db][table][id]
+        matched = true
+        for col in wanted.indexes
+            actual = self.encode_value(row[col])
+            if actual isa Error then return actual
+            if actual != wanted[col] then matched = false
+        end for
+        if matched then
+            copied = self.fetch_record(db, table, id)
+            if copied isa Error then return copied
+            result[id] = copied
+        end if
+    end for
+    return result
+end function
+
+Database.update_record = function(db, table, id, changes)
+    if not changes isa map then return self.fail("Changes must be a map")
+    row = self.fetch_record(db, table, id)
+    if row isa Error then return row
+    if not row isa map then return self.fail("Assign columns first")
+    for col in changes.indexes
+        if not row.hasIndex(col) then return self.fail("Unknown column: " + col)
+        row[col] = changes[col]
+    end for
+    row = self.normalize(self.Schemas[db][table], row)
+    if row isa Error then return row
+    self.Data[db][table][id] = row
+    return true
+end function
+/*
+result = Database.update_where(
+    "Credentials",
+    "Cracked",
+    {"user": "my email"},
+    {"password": "newpassword"}
+)
+if result isa Error then return result
+print("Updated " + result + " record(s)")
+Database.save_database("Credentials")
+*/
+Database.update_where = function(db, table, conditions, changes)
+    records = self.find(db, table, conditions)
+    if records isa Error then return records
+
+    count = 0
+
+    for id in records.indexes
+        result = self.update_record(db, table, id, changes)
+        if result isa Error then return result
+        count = count + 1
+    end for
+
+    return count
+end function
+
+Database.delete_record = function(db, table, id)
+    if not self.has_record(db, table, id) then return false
+    self.Data[db][table].remove(id)
+    return true
+end function
+
+Database.count = function(db, table)
+    if not self.has_table(db, table) then return self.fail("Table not found: " + table)
+    return len(self.Data[db][table].indexes)
+end function
+
+Database.list_databases = function
+    return self.Data.indexes
+end function
+
+Database.list_tables = function(db)
+    if not self.has_database(db) then return self.fail("Database not found: " + db)
+    return self.Data[db].indexes
+end function
+
+Database.add_column = function(db, table, column, default_value)
+    columns = self.get_columns(db, table)
+    if columns isa Error then return columns
+    if len(columns) == 0 then return self.fail("Assign columns first")
+    columns.push(column)
+    columns = self.check_columns(columns)
+    if columns isa Error then return columns
+    test = self.encode_value(default_value)
+    if test isa Error then return test
+    converted = {}
+    for id in self.Data[db][table].indexes
+        row = self.fetch_record(db, table, id)
+        if row isa Error then return row
+        row[column] = default_value
+        row = self.normalize(columns, row)
+        if row isa Error then return row
+        converted[id] = row
+    end for
+    self.Data[db][table] = converted
+    self.Schemas[db][table] = columns
+    return true
+end function
+
+Database.save_all = function
+    for Db in self.Data.indexes 
+        result = self.save_database(Db)
+        if result isa Error then return result.trace("Database.save_all")
+    end for
+    return true
+end function
+
+Database.save_database = function(db_name)
+    if not self.Data.hasIndex(db_name) then return Error.New("DatabaseNotFound","Database not found: "+db_name,"DatabaseSave")
+    folder = self.computer.obj.File(self.source + "/" + db_name)
+    if folder == null then 
+        created = self.computer.create_folder(self.source,db_name)
+        if created isa Error then return created.trace("DatabaseSave")
+    end if 
+    file_text = self.serialize_database(db_name)
+    if file_text isa Error then return file_text
+    file_idx = 0 
+
+    while len(file_text) > 0
+        chunk = file_text[:150000]
+        file_text = file_text[150000:]
+        write_file = [self.source,db_name,str(file_idx)+".db"].join("/")
+        if self.computer.obj.File(write_file) == null then
+            file_obj = self.computer.touch(self.source+"/"+db_name,str(file_idx)+".db")
+        else
+            file_obj = self.computer.File(write_file)
+        end if
+        if file_obj isa Error then return file_obj.trace("DatabaseSave")
+        written = file_obj.set_content(chunk)
+        if written isa Error then return written.trace("DatabaseSave")
+        file_idx = file_idx + 1
+    end while
+
+    stale_path = [self.source,db_name,str(file_idx)+".db"].join("/")
+    if self.computer.obj.File(stale_path) != null then
+        stale_file = self.computer.File(stale_path)
+        if stale_file isa Error then return stale_file.trace("DatabaseSave")
+        written = stale_file.set_content("")
+        if written isa Error then return written.trace("DatabaseSave")
+    end if
+    return Success.New("Database saved successfully: "+db_name)
+end function
+
+Database.load_database = function(db_name)
+    if not self.Data.hasIndex(db_name) then
+        if not self._init then
+            result = self.init()
+            if result isa Error then return result
+        end if
+        folder = self.computer.obj.File(self.source + "/" + db_name)
+        if folder == null then
+            result = self.create_database(db_name)
+        else
+            result = self.read_database(db_name, folder)
+        end if
+        if result isa Error then return result
+    end if
+    return true 
+end function
+
+Database.load_table = function(db, table, columns=null)
+    result = self.load_database(db)
+    if result isa Error then return result
+    if not self.has_table(db, table) then return self.create_table(db, table, columns)
+    if columns != null then return self.define_schema(db, table, columns)
+    return true
+end function
+
+Database.load_or_create = function(db_name, table=null, columns=null)
+    if table == null then
+        result = self.load_database(db_name)
+        if result isa Error then return result
+        return self.Data[db_name]
+    end if
+    result = self.load_table(db_name, table, columns)
+    if result isa Error then return result
+    return self.Data[db_name][table]
+end function
+
+Database.read_database = function(db_name, folder)
+    if not folder.is_folder then return Error.New("InvalidPath","Database path must be a folder: " + db_name,"DatabaseLoad")
+    db_text = ""
+    file_idx = 0
+    while true
+        path = [self.source,db_name,str(file_idx)+".db"].join("/")
+        file = self.computer.obj.File(path)
+        if file == null then break
+        chunk = file.get_content
+        if not chunk isa string then return Error.New("ReadError","Failed to read database chunk: " + path,"DatabaseLoad")
+        if chunk == "" then break
+        db_text = db_text + chunk
+        file_idx = file_idx + 1
+    end while
+    parsed = self.parse_content(db_text)
+    if parsed isa Error then return parsed.trace("DatabaseLoad")
+    self.Data[db_name] = parsed.rows
+    self.Schemas[db_name] = parsed.schemas
+    return parsed.rows
+end function
+
+Database.load_databases = function
+    if not self._init then
+        result = self.init()
+        if result isa Error then return result.trace("DatabaseLoad")
+    end if
+    if not self.computer then return Error.New("NoComputer","Database object missing computer reference","DatabaseLoad")
+    source = self.computer.obj.File(self.source)
+    if source == null or not source.is_folder then return Error.New("InvalidPath","Database source must be a folder: " + self.source,"DatabaseLoad")
+
+    databases = source.get_folders // We only want folders, not files
+    for db_folder in databases
+        logger.debug("Loading: " + db_folder.name,"Database")
+        result = self.read_database(db_folder.name, db_folder)
+        if result isa Error then return result
+    end for
+    return Success.New("Databases loaded successfully: " + len(self.Data.indexes))
+end function
+
+// V2 uses a typed list of [table name, columns, [[id, values], ...]].
+Database.serialize_database = function(db)
+    tables = []
+    for table in self.Data[db].indexes
+        columns = self.Schemas[db][table]
+        records = []
+        for id in self.Data[db][table].indexes
+            values = self.row_values(columns, self.Data[db][table][id])
+            if values isa Error then return values
+            records.push([id, values])
+        end for
+        tables.push([table, columns, records])
+    end for
+    encoded = self.encode_value(tables)
+    if encoded isa Error then return encoded
+    return self.format + encoded
+end function
+
+Database.parse_content = function(text)
+    rows = {}
+    schemas = {}
+    if text[:len(self.format)] != self.format then
+        rows = self.parse_legacy(text)
+        if rows isa Error then return rows
+        for table in rows.indexes
+            schemas[table] = []
+        end for
+        return {"rows":rows, "schemas":schemas}
+    end if
+    tables = self.decode_complete(text[len(self.format):])
+    if tables isa Error then return tables
+    if not tables isa list then return self.fail("Invalid database payload")
+    for entry in tables
+        if not entry isa list then return self.fail("Invalid table payload")
+        if len(entry) != 3 then return self.fail("Invalid table payload")
+        table = entry[0]
+        columns = entry[1]
+        records = entry[2]
+        if not table isa string then return self.fail("Invalid table name")
+        if rows.hasIndex(table) then return self.fail("Duplicate table: " + table)
+        if not columns isa list then return self.fail("Invalid schema")
+        if len(columns) > 0 then
+            columns = self.check_columns(columns)
+            if columns isa Error then return columns
+        end if
+        if not records isa list then return self.fail("Invalid records")
+        schemas[table] = columns
+        rows[table] = {}
+        for record in records
+            if not record isa list then return self.fail("Invalid record payload")
+            if len(record) != 2 then return self.fail("Invalid record payload")
+            id = record[0]
+            if not id isa string then return self.fail("Invalid ID")
+            if id == "" then return self.fail("Empty ID")
+            if rows[table].hasIndex(id) then return self.fail("Duplicate ID: " + id)
+            if not record[1] isa list then return self.fail("Invalid values")
+            row = self.normalize(columns, record[1])
+            if row isa Error then return row
+            rows[table][id] = row
+        end for
+    end for
+    return {"rows":rows, "schemas":schemas}
+end function
+
+Database.parse_legacy = function(text)
+    db = {}
+    if text == "" then return db
+    if text[:1] != self.new_table then return self.fail("Unknown database format")
+    Tables = text.split(self.new_table)
+
+    for Groups in Tables[1:]
+        Group = Groups.split(self.new_group)
+
+        if len(Group) != 2 then
+            return Error.New("InvalidFormat",
+                "Invalid database table data",
+                "Database.parse_legacy")
+        end if
+
+        key = Group[0]
+        records = Group[1].split(self.new_record)
+
+        db[key] = {}
+
+        for record in records
+            if record == "" then continue
+
+            data = self.decode_complete(record)
+            if data isa Error then return data
+
+            if not data isa list then
+                return Error.New("InvalidFormat",
+                    "Record must be a list",
+                    "Database.parse_legacy")
+            end if
+
+            if len(data) > 1 then
+                id = md5(str(data[0]) + str(data[1]))
+            else
+                id = md5(str(data.join("")))
+            end if
+            if db[key].hasIndex(id) then return self.fail("Duplicate legacy ID: " + id)
+            db[key][id] = data
+        end for
+    end for
+
+    return db
+end function
+
+Database.escape_text = function(value)
+    e = self.escape_code
+    value = value.replace(e, e + "E")
+    value = value.replace(self.new_table, e + "T")
+    value = value.replace(self.new_group, e + "G")
+    value = value.replace(self.new_record, e + "R")
+    value = value.replace(self.new_unit, e + "U")
+    return value
+end function
+
+// Decode escapes sequentially to avoid accidentally decoding literal ESC+T etc.
+Database.unescape_text = function(value)
+    out = ""
+    i = 0
+    mapping = {"E":self.escape_code,"T":self.new_table,"G":self.new_group,"R":self.new_record,"U":self.new_unit}
+    while i < len(value)
+        c = value[i:i+1]
+        i = i + 1
+        if c == self.escape_code then
+            if i >= len(value) then return self.fail("Incomplete escape")
+            key = value[i:i+1]
+            if not mapping.hasIndex(key) then return self.fail("Invalid escape")
+            out = out + mapping[key]
+            i = i + 1
+        else
+            out = out + c
+        end if
+    end while
+    return out
+end function
+
+Database.encode_value = function(value)
+    if value isa list then
+        out = self.start_list + self.new_unit
+        for item in value
+            encoded = self.encode_value(item)
+            if encoded isa Error then return encoded
+            out = out + encoded
+        end for
+        return out + self.stop_list + self.new_unit
+    end if
+
+    if value isa number then
+        return self.int_code + str(value) + self.new_unit
+    end if
+
+    if value isa string then
+        return self.string_code + self.escape_text(value) + self.new_unit
+    end if
+
+    return Error.New(
+        "InvalidType",
+        "Unsupported database value type",
+        "Database.encode_value"
+    )
+end function
+
+Database.decode_value = function(parts, cursor)
+    if cursor.i >= len(parts) then
+        return Error.New("InvalidFormat",
+            "Unexpected end of encoded data",
+            "Database.decode_value")
+    end if
+
+    token = parts[cursor.i]
+    cursor.i = cursor.i + 1
+
+    if token == self.start_list then
+        result = []
+
+        while cursor.i < len(parts)
+            if parts[cursor.i] == self.stop_list then
+                cursor.i = cursor.i + 1
+                return result
+            end if
+
+            item = self.decode_value(parts, cursor)
+            if item isa Error then return item
+            result.push(item)
+        end while
+
+        return Error.New("InvalidFormat",
+            "Unclosed list",
+            "Database.decode_value")
+    end if
+
+    if len(token) == 0 then
+        return Error.New("InvalidFormat",
+            "Empty encoded token",
+            "Database.decode_value")
+    end if
+
+    code = token[:1]
+    value = token[1:]
+
+    if code == self.string_code then
+        return self.unescape_text(value)
+    end if
+
+    if code == self.int_code then
+        return value.val
+    end if
+
+    return Error.New("InvalidFormat",
+        "Unknown value type marker",
+        "Database.decode_value")
+end function
+
+// The encoded stream ends with one unit separator; reject extra tokens.
+Database.decode_complete = function(encoded)
+    if len(encoded) == 0 then return self.fail("Empty encoded value")
+    if encoded[len(encoded)-1:] != self.new_unit then return self.fail("Missing final separator")
+    parts = encoded[:len(encoded)-1].split(self.new_unit)
+    cursor = {"i":0}
+    value = self.decode_value(parts, cursor)
+    if value isa Error then return value
+    if cursor.i != len(parts) then return self.fail("Unexpected trailing tokens")
+    return value
+end function
+
+
+// Select all columns (null), one column (string), or several (list).
+Database.select = function(db, table, columns=null)
+    schema = self.get_columns(db, table)
+    if schema isa Error then return schema
+    if len(schema) == 0 then return self.fail("Assign a schema before selecting columns")
+    if columns == null then columns = schema
+    if columns isa string then columns = [columns]
+    columns = self.check_columns(columns)
+    if columns isa Error then return columns
+    for col in columns
+        found = false
+        for name in schema
+            if name == col then found = true
+        end for
+        if not found then return self.fail("Unknown column: " + col)
+    end for
+    records = self.fetch_records(db, table)
+    if records isa Error then return records
+    result = {}
+    for id in records.indexes
+        row = {}
+        for col in columns
+            row[col] = records[id][col]
+        end for
+        result[id] = row
+    end for
+    return result
+end function
+
+// Return a flat list of values, preserving numbers and nested lists.
+Database.fetch_column = function(db, table, column)
+    rows = self.select(db, table, column)
+    if rows isa Error then return rows
+    result = []
+    for id in rows.indexes
+        result.push(rows[id][column])
+    end for
+    return result
+end function
+
+Database.display_repeat = function(value, count)
+    result = ""
+    while count > 0
+        result = result + value
+        count = count - 1
+    end while
+    return result
+end function
+
+// Keep each value on one line. Non-printable ASCII becomes a visible marker.
+Database.display_value = function(value, max_width=40)
+    if not value isa string then value = str(value)
+    i = 1
+    while i < 32
+        value = value.replace(char(i), "?")
+        i = i + 1
+    end while
+    // Prevent data from being interpreted as terminal rich-text tags.
+    value = value.replace("<", "[").replace(">", "]")
+    if len(value) > max_width then value = value[:max_width-3] + "..."
+    return value
+end function
+
+Database.display_line = function(cells, widths)
+    out = "|"
+    i = 0
+    for cell in cells
+        out = out + " " + cell + self.display_repeat(" ", widths[i]-len(cell)) + " |"
+        i = i + 1
+    end for
+    return out
+end function
+
+// Return a printable table without printing it. limit=0 means unlimited.
+Database.format_table = function(db, table, columns=null, show_id=false, max_width=40, limit=0)
+    if not max_width isa number then return self.fail("Invalid max_width")
+    if max_width < 4 then return self.fail("max_width must be at least 4")
+    if not limit isa number then return self.fail("Invalid limit")
+    if limit < 0 then return self.fail("Invalid limit")
+    if columns == null then columns = self.get_columns(db, table)
+    if columns isa Error then return columns
+    if columns isa string then columns = [columns]
+    rows = self.select(db, table, columns)
+    if rows isa Error then return rows
+    headers = []
+    if show_id then headers.push(self.display_value("Record ID", max_width))
+    for col in columns
+        headers.push(self.display_value(col, max_width))
+    end for
+    widths = []
+    for header in headers
+        widths.push(len(header))
+    end for
+    lines = []
+    for id in rows.indexes
+        if limit > 0 and len(lines) >= limit then break
+        cells = []
+        if show_id then cells.push(self.display_value(id, max_width))
+        for col in columns
+            cells.push(self.display_value(rows[id][col], max_width))
+        end for
+        i = 0
+        for cell in cells
+            if len(cell) > widths[i] then widths[i] = len(cell)
+            i = i + 1
+        end for
+        lines.push(cells)
+    end for
+    border = "+"
+    for width in widths
+        border = border + self.display_repeat("-", width+2) + "+"
+    end for
+    out = ["Table: " + self.display_value(table, 120), border, self.display_line(headers, widths), border]
+    for cells in lines
+        out.push(self.display_line(cells, widths))
+    end for
+    out.push(border)
+    out.push(str(len(lines)) + " of " + str(len(rows.indexes)) + " record(s)")
+    return out.join(char(10))
+end function
+
+// Format every table in a loaded database.
+Database.format_database = function(db, show_id=false, max_width=40, limit=0)
+    tables = self.list_tables(db)
+    if tables isa Error then return tables
+    out = ["Database: " + self.display_value(db, 120) + " (" + str(len(tables)) + " tables)"]
+    for table in tables
+        if len(self.Schemas[db][table]) == 0 then
+            out.push("Table: " + self.display_value(table, 120) + " (legacy; assign schema first; " + str(self.count(db, table)) + " records)")
+        else
+            formatted = self.format_table(db, table, null, show_id, max_width, limit)
+            if formatted isa Error then return formatted
+            out.push(formatted)
+        end if
+    end for
+    return out.join(char(10)+char(10))
+end function
+
+// Print one database or one table, optionally selecting columns.
+Database.display = function(db, table=null, columns=null, show_id=false, max_width=40, limit=0)
+    if table == null then
+        if columns != null then return self.fail("Select a table to filter columns")
+        out = self.format_database(db, show_id, max_width, limit)
+    else
+        out = self.format_table(db, table, columns, show_id, max_width, limit)
+    end if
+    if out isa Error then return out
+    print(out)
+    return true
+end function
+
+
+/*
+Enitire DB 
+Database.display("Credentials")
+
+
+Table
+Database.display("Credentials", "emails")
+
+Specific Columns
+Database.display("Credentials", "emails", "email")
+
+Multiple Columns
+Database.display("Credentials", "emails", [
+    "email",
+    "level"
+])
+
+
+Display Function
+    Database.display = function(
+    db,
+    table=null,
+    columns=null,
+    show_id=false,
+    max_width=40,
+    limit=0
+)
+
+Parameter	Default	Description
+db	Required	Database name
+table	null	All tables or a specific table
+columns	null	All columns, a column name, or a list
+show_id	false	Include record IDs
+max_width	40	Maximum width per column
+limit	0	Maximum records displayed per table; 0 is unlimited
+
+
+For example, to display the first 10 records, including their MD5 IDs:
+Database.display(
+    "Credentials",
+    "emails",
+    null,
+    true,
+    40,
+    10
+)
+
+
+Database.fetch_column() : Returns all the values in a column as a list, retaining their original data types.
+emails = Database.fetch_column(
+    "Credentials",
+    "emails",
+    "email"
+)
+returns    [
+    "admin@example.com",
+    "user@example.com"
+]
+
+print(emails)
+
+
+Works like SQL select returning records as they are stored
+records = Database.select(
+    "Credentials",
+    "emails",
+    ["email", "level"]
+)
+    returns 
+    {
+    "record_id_1": {
+        "email": "admin@example.com",
+        "level": 2
+    },
+    "record_id_2": {
+        "email": "user@example.com",
+        "level": 1
+    }
+}
+
+
+Formatted data for terminals can be called using 
+output = Database.format_table(
+    "Credentials",
+    "emails"
+)
+
+print(output)
+
+alternativly you can call output = Database.format_database("Credentials") for the whole database
+*/

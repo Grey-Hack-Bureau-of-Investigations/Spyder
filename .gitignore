@@ -1,0 +1,4 @@
+## Ignore Visual Studio temporary files, build results
+# Build results
+.vs/
+/build

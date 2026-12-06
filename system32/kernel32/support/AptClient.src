@@ -1,0 +1,263 @@
+// @ignore-file unresolved-reference
+// ADD REPO ADDRESS TO THE CONFIGURATION FILE AND ENCRYPT IT
+// REMOVE REPO ADDRESS FROM THE CONFIGURATION FILE AND DECRYPT IT
+// UPDATE PACKAGE LISTS FROM THE REPOSITORIES
+// INSTALL, UPGRADE, SEARCH, AND SHOW LIBRARIES USING THE APT CLIENT
+
+AptClient = {
+    "lib": null,
+    "version": "1.0.0",
+    "path": "/lib/aptclient.so",
+    "loaded": false,
+    "repos": [],
+    "lib_data": null,
+    "working_repo_ip":null,
+    "_init_": false,
+    "system":false
+}
+AptClient._debug = function(msg)
+    logger.debug(msg,"AptClient")
+end function
+
+AptClient._info = function(msg)
+    logger.info("[AptClient] "+msg)
+end function
+
+AptClient.__init__ = function(system)
+    if self._init_ then return self
+    if self.loaded then return self
+    if system == null then return Error.New("InvalidSystemObject","The system object provided is not valid.","AptClient.__init__")
+    self.system = system
+    self.ReadSources
+    // use the first one. we will configure this later.
+    if len(self.repos) > 0 and self.working_repo_ip== null then self.working_repo_ip = self.repos[0]["ip"] else self._debug("failed to read /etc/apt/sources.txt properly")
+    if self.loaded then return self
+    if system.Libraries.hasIndex("aptclientLib") then
+        self.lib_data = system.Libraries.aptclientLib
+    else if system.Libraries.hasIndex("aptclient") then
+        self.lib_data = system.Libraries.aptclient
+    else
+        self._debug("attempting to load lib via system.loadLib. Errors expected. ")
+        self.lib_data = system.LoadLibrary(self.path)
+    end if
+    if self.lib_data == false then return Error.New("MissingResource","AptClient library failed to load.").trace("AptClient.__init__")
+    if self.lib_data isa Error then return self.lib_data.trace("AptClient.__init__")
+    self._debug("AptClient library loaded successfully."+ Utilities.pretty_print(self.lib_data))
+    self.lib = self.lib_data.lib
+    self.loaded = true
+    system.AptClient = self
+    self._init_ = true
+    self._debug("AptClient initialized successfully on " + system.ip + "@"+system.lan)
+    return self
+end function
+
+AptClient.client = function
+    return self.lib_data.ip +"@"+ self.lib_data.lan
+end function
+
+// Checks all possible binaries for upgrades and returns a list of libraries that have upgrades available.
+// any errors will be logged but not returned unless its a critical error that prevents the function from running.
+// @returns <list: string> - list of libraries that have upgrades available, or an error if the function fails to run.
+AptClient.Check_Upgrades = function(system)
+    if not self.loaded then return Error.New("MissingResource","AptClient library is not loaded.").trace("AptClient.Check_Upgrades")
+    libs = system.disk.possible_libs
+    if libs isa Error then return libs.trace("AptClient.Check_Upgrades")
+    if len(libs) == 0 then return Error.New("MissingResource","No libraries found to check for upgrades.").trace("AptClient.Check_Upgrades")
+    upgrades = []
+    for lib in libs
+        p = len("/lib")
+        if len(lib) > p and lib[0:5] != "/lib/" then continue 
+        result = check_upgrade(self.lib,lib)
+        if result == 1 then
+            upgrades.push(lib)
+        else if result isa string then 
+            logger.error("Error checking for upgrade for library "+lib+": "+result)
+        end if
+    end for
+    return upgrades
+end function
+
+// Upgrades the specified library or all upgradable libraries if no library is specified.
+// Prompts the user for confirmation before proceeding with the upgrade.
+// @returns <string|Error> - success message or an error if the upgrade fails.
+AptClient.Upgrade = function(system, lib=null, auto=false)
+    if not self.loaded then return Error.New("MissingResource","AptClient library is not loaded.").trace("AptClient.Upgrade")
+    if lib == "" then lib = null 
+    if lib == null then 
+        Io.stdout("Getting list of upgradable files...")
+        upgrades = self.Check_Upgrades(system)
+        if upgrades isa Error then return upgrades.trace("AptClient.Upgrade")
+        if len(upgrades) == 0 then return "No upgrades available."
+        if not auto then 
+            Io.stdout("Would you like to update the following libraries: \n" + upgrades.join("\n"))
+            response = user_input("(Y/N): ")
+        else 
+            response = "y"
+        end if
+        
+        if response.lower != "y" then return Error.New("UpgradeCancelled", "User cancelled the upgrade process.","AptClient.Upgrade")
+        s = []
+        for libs in upgrades
+            ppath = parent_path(libs) 
+            cn = child_name(libs) 
+            self._debug("Installing library "+cn+" from path "+ppath)
+            er = self.Install_Lib(system, cn, ppath)
+            if er isa Error then 
+                logger.error(er)
+                continue
+            end if 
+            s.push(libs)
+        end for
+        return "Successfully updated the following libs: \n"+s.join("\n")
+    else 
+        ppath = parent_path(lib) 
+        cn = child_name(lib) 
+        er = self.Install_Lib(system, cn, ppath)
+        if er isa Error then logger.error(er)
+        return "Library "+lib+" upgraded successfully."
+    end if
+end function
+
+AptClient.Install_Lib = function(system, lib, install_path="/lib")
+    if not self.loaded then return Error.New("MissingResource","AptClient library is not loaded.").trace("AptClient.Install_Lib")
+    result = install(self.lib,lib,install_path)
+    if result isa string or result == null then return Error.New("InstallError", "Error installing library "+lib+": "+result,"AptClient.Install_Lib")
+    if result == 1 then 
+        self._info("Successfully installed "+lib + " to "+install_path+"/"+lib)
+
+        if not system.Shell or system.Shell isa Error then 
+            return Error.New("ShellError","System does not have a shell to load lib onto","AptClient.Install_Lib")
+        end if
+
+        if system.ip == Kernel.public_ip and system.lan == Kernel.local_ip then 
+            system.LoadLibrary(install_path+"/"+lib)
+        else 
+            get_custom_object.system = system
+            error = system.Shell.rce("get_custom_object.system.LoadLibrary("""+install_path+"/"+lib+""")")
+            if error isa Error then return error.trace("AptClient.Install_Lib")
+            Cloud.ActiveSession = system 
+            Cloud.ActiveSystem = system
+        end if
+        return "Succefully installed "+lib + " to "+install_path+"/"+lib
+    end if
+        
+    return result
+end function
+
+AptClient.Add_Repo = function(ip=null, port=1542)
+    if not self.loaded then return Error.New("MissingResource","AptClient library is not loaded.").trace("AptClient.Add_REPO")
+
+    if ip == null then 
+        data = CommandLoader.Commands.find_hackshop.__run__(true, {"max_tries":100})
+        if data isa Error then return data.trace("AptClient.Add_REPO")
+        ip = data.data
+    end if
+    result = add_repo(self.lib,ip,port)
+    if result != "" then return Error.New("AddRepoError", "Error adding repo "+ip+":"+port+": "+result,"AptClient.Add_REPO")
+    update_result = update(self.lib)
+    AptClient.repos.push({"ip":ip,"port":port})
+    if update_result != "" or update_result == null then return Error.New("UpdateError", "Error updating after adding repo "+ip+":"+port+": "+update_result,"AptClient.Add_REPO")
+    return result
+end function
+
+AptClient.Del_Repo = function(ip=null)
+    if not self.loaded then return Error.New("MissingResource","AptClient library is not loaded.").trace("AptClient.Del_REPO")
+    result = del_repo(self.lib,ip)
+    if result != "" or result == null then return Error.New("DelRepoError", "Error deleting repo "+ip+": "+result,"AptClient.Del_REPO")
+    update_result = update(self.lib)
+    if update_result != "" or update_result == null then return Error.New("UpdateError", "Error updating after deleting repo "+ip+": "+update_result,"AptClient.Del_REPO")
+    return result
+end function 
+
+// Shows Available Libs.. Maybe? ORR... download the entire repo. 
+
+AptClient.Get_Libs = function()
+    if not self.loaded then return Error.New("MissingResource","AptClient library is not loaded.").trace("AptClient.Get_Libs")
+    result = ""
+
+    if result isa string or result == null then return Error.New("GetLibsError", "Error getting libraries: "+result,"AptClient.Get_Libs")
+    return "Function Not yet Implemented for some reason."
+end function
+
+AptClient.ReadSources = function(system=null)
+    if self.system == null and system == null then return Error.New("InitError","No System was initialized for read sources")
+    if system == null then system = self.system
+    if system == null then return Error.New("InvalidSystemObject","The system object provided is not valid.","AptClient.ReadSources")
+    if not self.loaded then return Error.New("MissingResource","AptClient library is not loaded.").trace("AptClient.ReadSources")
+
+    source = system.disk.grab_file("/etc/apt/sources.txt")
+    if source isa Error then return source.trace("AptClient.ReadSources")
+    content = source.get_content
+    content = content.replace("[^0-9:.\n]+","")
+    content = content.split("\n")
+    for line in content
+        if line == "" or line == ":" then continue
+        parts = line.split(":")
+        self._debug("found parts: "+parts)
+        ip = parts[0]
+        port = val(parts[1])
+        if is_valid_ip(ip) and port isa number and port != 0 then
+            self.repos.push({"ip":ip,"port":port})
+        else
+            logger.error("Invalid repo entry in sources.txt: ip:"+ip + " | port:"+ port)
+        end if
+    end for
+    return self.repos
+end function
+
+AptClient.Update = function(system,extra)
+    if self.sanity(system) isa Error then return self.sanity(system)
+    if not self.loaded then return Error.New("MissingResource","AptClient library is not loaded.").trace("AptClient.Update")
+    result = update(self.lib)
+    if result == null or len(result) > 0 then return Error.New("UpdateError", "Error updating libraries: "+result,"AptClient.Update")
+    if result == 0 then return Error.New("UpdateError", "/etc/apt/sources.txt or aptclient.so was corrupted and unable to read data.","AptClient.Update")
+    if result == "" then return "Update Successful..."
+    return result
+end function
+
+// Show all libraries available in the repos, and their versions.
+// result is unparsed
+AptClient.Show_Libs = function(ip=null) 
+    if not self.loaded then return Error.New("MissingResource","AptClient library is not loaded.").trace("AptClient.Show_Libs")
+    if ip == "" or ip == "0" or ip == "1" or 1 then ip = self.working_repo_ip
+    if not is_valid_ip(ip) then return Error.New("InvalidIP", "Invalid presented ip: "+ip,"AptClient.Show_Libs")
+    self._debug("show("+typeof(self.lib)+", "+ip+")")
+    result = show(self.lib,ip)
+    if result == null then return Error.New("ShowLibsError", "Error showing libraries: "+result,"AptClient.Show_Libs")
+    //assets = result.replace("(<b>[\s\S]*?<\b>)","")
+    //self._debug("found: "+assets)
+    return "Showing available assets on <u>"+ip+"</u>\n"+ result
+end function
+
+
+AptClient.search = function(text)
+    if not self.loaded then return Error.New("MissingResource","AptClient library is not loaded.").trace("AptClient.search")
+    packageList = search(self.lib,text)
+    result = "<b>Search Results:</b>\n"
+    if packageList == null or packageList == "" then return Error.New("SearchLibsError", "Error searching libraries: "+result,"AptClient.search")
+    bins = []
+    result = ""
+    result=packageList.replace("\<b\>","\n\n<"+Settings.OUTPUT.primary+"><b>")
+    result=result.replace("\</b\>\n","</b>\n<"+Settings.OUTPUT.secondary+">")
+    
+    return result
+end function
+
+
+AptClient.sanity = function(system)
+    if self.system == null then self.system = system
+    if system == null then return Error.New("InvalidSystemObject","The system object provided is not valid.","AptClient.sanity")
+    x=typeof(self.lib)
+    if x != "aptclientLib" then return Error.New("SanityCheck","AptClient lib not loaded got <u>"+x+"</u> instead")
+    if self.working_repo_ip == null or self.working_repo_ip isa number then 
+        repos = self.ReadSources
+        self._debug("Loaded Sources:" +repos) 
+        if len(repos) > 0 then 
+            self.working_repo_ip = self.repos[0]["ip"]
+            self._debug("working repo address set to: "+self.repos[0]["ip"])
+        end if
+    else
+        self._debug(".[sanity] Aptclient is correct and working repo is "+self.working_repo_ip)
+    end if
+    return true 
+end function

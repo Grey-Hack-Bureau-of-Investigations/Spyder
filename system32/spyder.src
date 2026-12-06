@@ -1,0 +1,62 @@
+// @ignore-file unresolved-reference
+// Current Dev Date: 2026-10-23
+#include "fatcs.src"
+_Version_ = "v0.1.2"
+_LOGO_ = "<size=20><#FF5555>──────<#FF4149>──────<#F52D3D>──────<#EB1933>──────<#D90D29>──────<#C90020>───\n"
+_LOGO_ += "<line-height=90%>"
+_LOGO_ += "<cspace=-1><#FF5555> ▄████▄ <#FF4149>█████▄ <#F52D3D>██  ██ <#EB1933>█████▄ <#D90D29>███████ <#C90020>█████▄<br>"
+_LOGO_ += "<cspace=-1><#FF5555> ██     <#FF4149>██  ██ <#F52D3D>██  ██ <#EB1933>██  ██ <#D90D29>██      <#C90020>██  ██<br>"
+_LOGO_ += "<cspace=-1><#FF5555> ▀████▄ <#FF4149>█████▀ <#F52D3D>▀████▀ <#EB1933>██  ██ <#D90D29>█████   <#C90020>█████▀<br>"
+_LOGO_ += "<cspace=-1><#FF5555>     ██ <#FF4149>██     <#F52D3D>  ██   <#EB1933>██  ██ <#D90D29>██      <#C90020>██  ██<br>"
+_LOGO_ += "<cspace=-1><#FF5555> █████▀ <#FF4149>██     <#F52D3D>  ██   <#EB1933>█████▀ <#D90D29>███████ <#C90020>██  ██\n"
+_LOGO_ += "<size=20><#FF5555>──────<#FF4149>──────<#F52D3D>──────<#EB1933>──────<#D90D29>──────<#C90020>───\n"
+_LOGO_ += "<size=18><#FF4149>{§§} <b>GHV:</b><color=#af9> V0.9.7403 Beta\n"
+_LOGO_+="<color=#af9><width=430px>Did you know " + random_spider_fact + "\n"
+_LOGO_=_LOGO_.replace("{§§}", _Version_)
+//print _LOGO_
+import_code("kernel32/Kernel.src")
+import_code("microkernel/CommandManager.src")
+
+#include "env.src"
+
+if len(params) > 0 then 
+    if params[0] == "help" then 
+        exit("Usage: install [options]\nOptions:\n  help - Show this help message\n  force - Force installation even if already installed")
+    else if params[0] == "init" then 
+        Kernel.Install
+    else if params[0] == "run" then 
+        Kernel.Boot
+    else 
+        Kernel.Start
+    end if
+else
+    Kernel.Start
+end if
+
+/* -
+
+    License Software Idea: 
+        host a repo 
+        inside of the repo have software name / versions and in their description add a ::: certificate ::: 
+        if the certificate is valid the license can be used, otherwise the license is invalid and the software will not run.
+
+        
+    Current-
+        hacking_kit not built yet: takes metaxploit, and crypto to local system : Needs to be done before jump. 
+        *** ssh creates a void session for the kernel. its invalid with no user and uuid         
+
+        !* Scan throws path and type errors on disk creations for object initalization on attempting to assum user from disk .
+
+    Create a BIOS file that loads and initalizes the KERNEL or loads one from the get custom object and skips unnecessary steps if already initialized.
+    Within the BIOS read the database and apply seetings. 
+    Ensure that the BIOS verifies the integrity of the kernel and its modules before proceeding with the boot process.
+
+    Strange bug encountered with rshell:
+        For some reason when trying to jump a session from an rshell it jumps to the router? 
+    
+        Kiwis0803  (10.0.17.12) • shell 	
+        guest:/home/guest § lmap -t
+        
+        Max memory usage reached. Script execution interrupted
+            
+*/

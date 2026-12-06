@@ -1,0 +1,433 @@
+// @ignore-file unresolved-reference
+File = {}
+    // Create a New File Object from an object
+    File.New = function(obj,no_r=true)
+        if no_r == false then logger.debug("Starting File.New with "+typeof(obj), "File")
+        if not obj then return false
+        if obj.hasIndex("__name__") and obj.__name__ == "Custom_File_Object" then return obj
+        if obj.hasIndex("obj") then obj = obj.obj
+        if typeof(obj) == "shell" then obj = obj.host_computer.File("/")
+        if typeof(obj) == "computer" then obj = obj.File("/")
+        if obj.hasIndex("file") then obj = obj.file
+        
+        file = new File
+        file.obj = obj
+        file.update
+        file.force = false // used to diable sanity checks on protected files
+        if not no_r then file.disk = Disk.New(obj)
+        file.classID = "file"
+        file.type = "custom_file"
+        file.__name__ = "Custom_File_Object"
+        if not no_r then logger.debug("File Object Created: "+file.path, "File")
+        return file
+    end function
+    File.update = function
+        if not self.obj then return Error.New("InvalidOperation","File object is not initialized.","File.update")
+        self.path = @path(self.obj)
+        if self.path[0:2] == "//" then self.path = self.path[1:]
+        self.name = @name(self.obj)
+        self.is_symlink = @is_symlink(self.obj)
+        self.is_binary = @is_binary(self.obj)
+        self.is_folder = @is_folder(self.obj)
+        self.owner = @owner(self.obj)
+        self.group = @group(self.obj)
+        self.allow_import = @allow_import(self.obj)
+        return self 
+    end function
+
+    File.name = function
+        return name(self.obj)
+    end function
+
+    File.permissions = function
+        return permissions(self.obj)
+    end function
+
+    File.size = function()
+        return size(self.obj)
+    end function
+    File.date = function 
+        return date(self.obj)
+    end function 
+    
+    File.can_write = function
+        return has_permission(self.obj, "w")
+    end function
+    File.can_read = function
+        return has_permission(self.obj, "r")
+    end function
+    File.can_execute = function
+        return has_permission(self.obj, "x")
+    end function
+
+    File.sanity_check = function(dest)
+        if self.force then return 
+        protected_files = Kernel.protected_files
+        if protected_files.indexOf(self.path) != null or protected_files.indexOf(dest) != null then 
+            return Error.New("Protected","Operation Failed: Protected System File","File.sanity_check")
+        end if     
+        return 1
+    end function
+    File.details = function() 
+        details = {}
+        details.path = self.path
+        details.permissions = self.permissions
+        details.owner = self.owner
+        details.group = self.group
+        details.size = self.size
+        details.size_hr = self.size_hr
+        details.name = self.name 
+        details.type = self.file_type
+        details.exp = self.effective_permissions
+        details.importable = self.is_importable
+        details.date = self.date
+        return details
+    end function
+    
+    File.parent = function
+        the_parent = File.New(parent(self.obj))
+        if the_parent then return the_parent else return false
+    end function
+    File.error = {"NoPermission":"Operation Failed: Invalid Permisions",
+                "NotFound":"File Not found, Aborted",
+                "BadArgs":"Invalid arguments. run help {cmd} -u for usage"}
+    // For Functions that return number | string | or null
+    // DO NOT CALL WITH DELETE 
+    File.expect = function(operation)
+        if operation isa string then return logger.error("operation failed: "+operation)
+        if not operation then return logger.error("failed to complete operation")
+        return 1
+    end function
+    // For Functions that return String or null
+    File.error_check = function(obj)
+        if obj isa string then 
+            if len(obj) > 0 then return logger.error(obj + " ") else return 1 
+        else 
+            return logger.error("invalid operation parmameters")
+        end if 
+    end function
+    File.effective_permissions = function
+        e = ""
+        for a in "rwx" 
+            if has_permission(self.obj,a) then e = e + a else e = e + "-"
+        end for 
+        return e 
+    end function
+    // supports recursive counting of files and folders within the directory
+    File.count_files = function(recursive=false)
+        if not self.is_folder then return 0 
+        if recursive then
+            rec = self.get_files + self.get_folders
+            x = 0
+            while len(rec) > 0 
+                s = rec.pull 
+                if s.is_folder then rec = rec + s.get_files  + s.get_folders
+                x = x + 1
+            end while
+            return x 
+        else 
+            return len(self.get_files + self.get_folders)
+        end if
+    end function
+    File.copy = function(path="",name="")
+        logger.debug("Copying "+self.path+" to "+path+"/"+name, "File")
+        return self.expect(copy(self.obj,path,name))
+    end function
+
+        //move file to specified path. if fileName isnt specified it will inherit the original name
+        //@returns {number | str | null}
+    File.move = function(path,fileName=null)
+        if len(path) > 2 and path[0:2] == "//" then path = path.replace("^\/\/", "/")
+        if path == ".." then path = self.parent.path
+        if not fileName then fileName = self.name
+        r = self.sanity_check(path+"/"+fileName)
+        if r isa Error then return r.trace("File.move")
+        op = self.path
+        if path == "//" then path = "/" 
+        if fileName[0] == "/" then fileName = fileName[1:]
+        x = move(self.obj,path,fileName)
+        self.update
+        if x == 1 then
+            logger.debug("+("+op+").move("+self.path+")", "File")
+            return true 
+        else
+            return Error.New("FileEror",x,"move")
+        end if 
+        end function
+    // Returns the New File Object
+    File.rename = function(new_name)
+        r = self.sanity_check
+        if r isa Error then return r.trace("File.rename")
+        logger.log("Renaming "+self.path+ " to "+ new_name)
+        old_name = self.path
+        err = rename(self.obj,new_name)
+        self.update
+        
+        if err != "" then  
+            if err isa string then
+                return Error.New("FileError","failed to rename file: "+err,"rename")
+            else if err == 0 then 
+                if new_name == "" or new_name == null then 
+                    return Error.New("FileError","Invalid new name provided for rename operation","File.rename")
+                else 
+                    return Error.New("FileError","Rename Was provided an invalid object","File.rename")
+                end if 
+            end if
+        else 
+            logger.debug("+("+old_name+").rename("+self.name+"): "+err, "File")
+            return self
+        end if
+    end function
+    //File.path = function
+    //    return path(self.obj)
+    //    end function
+    File.get_content = function
+        return get_content(self.obj)
+    end function
+        // Takes Content to set and write mode
+        // Modes are W, A, & O 
+        // W will erase and write new lines
+        // A will append to the end of the file
+        // O will write over stored data starting from an index. 
+        // @params {str: content, str: mode, int: index}
+        // @returns {number | null | string | Error}
+    File.set_content = function(content="", mode="w",index=0)
+        if self.is_folder or self.is_binary then return Error.New("InvalidOperation","Cannot write to folders or binary files.","File.set_content")
+        mode = mode.lower
+        if mode == "w" then return self.expect(set_content(self.obj,content))
+        old = self.get_content
+        if mode ==  "a" then 
+            return self.expect(set_content(self.obj,old+content))
+        end if
+        if mode == "o" then 
+            New = old[0:index]
+            for letter in content
+                New = New + letter
+            end for
+            status = self.expect(set_content(self.obj,New))
+            return status
+        end if 
+        return logger.error("Invalid arguments presented")
+        end function
+
+    File.has_permission = function(perm)
+        return has_permission(self.obj,perm)
+    end function
+    File.delete = function(recursive=false,silent=false)
+        r = self.sanity_check
+        if r isa Error then return r.trace("File.delete")
+        if self.is_folder and not recursive then return Error.New("InvalidOperation","Must Use recursive delete on folders","File.delete")
+        logger.warn("Deleting "+self.path)
+        del = delete(self.obj) 
+        if del != "" then return Error.New("DeleteError","Failed to delete: "+del,"File.delete")
+        return Success.New("Deleted "+self.path+" successfully.")
+    end function
+    File.attempt_silent_delete = function
+        return "oops"
+    end function
+
+    File.get_folders = function
+        return get_folders(self.obj)
+    end function
+    File.get_files = function
+        return get_files(self.obj)
+    end function
+
+    File.get_all = function 
+        return self.get_files + self.get_folders
+    end function
+
+    File.size_hr = function(obj=null)
+        if not obj then obj = self.obj
+        bytes = size(obj)
+        bytes = to_int(bytes)
+        if bytes isa string then bytes = 0 
+        if bytes == 0 then return "0B"
+            units = ["B", "KB", "MB", "GB", "TB"]
+            i = 0
+            while bytes >= 1000 and i < units.len - 1
+                bytes = bytes / 1000.0
+                i = i + 1
+            end while
+            return round(bytes, 2)+ units[i]
+    end function
+
+    File.convert_strsize = function(size)
+        if size isa number then return size
+        size = size.upper
+        units = {"B":1,"KB":1000,"MB":1000000}
+        unit = size.replace("[0-9\.]","").trim
+        if units.hasIndex(unit) then return to_int(size.replace(unit,"")) * units[unit] else return Error.New("InputError","Invalid size format: "+size,"File.convert_strsize")
+        return 0
+    end function
+    //Takes Numbers or string
+    //perm : "0":"---","1":"r--","2":"rw-","3":"r-x","4":"--x","5":"-wx","6":"-w-","7":"rwx"
+    //perm : ex 000 = ---------- for all users
+    File.chmod = function(perm,recursive=false)
+        
+        chmap = {"rwx":7,"rw-":6,"r-x":5,"r--":4,"-wx":3,"-w-":2,"--x":1,"---":0}
+        chlist = ["---","--x","-w-","-wx","r--","r-x","rw-","rwx"]
+        targets = "ugo"
+        perms= "rwx"
+        operators = "+-="
+        operations = []
+        intial_perms = "" + self.permissions
+        current = self.permissions
+
+        cu = {"u":current[1:4],"g":current[4:7],"o":current[7:10]}
+        // Invalid formats error 
+        if perm.to_int isa number and len(perm) <= 3 then
+            np={"u":"","g":"","o":""}
+            for i in range(0,len(perm)-1)
+                t = perm[i].to_int
+                if t > 7 then return Error.New("InputError","Numerical values must be between 0 and 7","File.chmod")
+                perms = chlist[t]
+                tmp = np.indexes[i]
+                np[tmp] = perms
+                operations.push(tmp+"="+perms.replace("-",""))
+            end for 
+            return self.set_permissions(operations,recursive)
+        else if is_match(perm,"[ugo]{1,3}[+=-]{1}[rwx]{1,3}") then 
+            op = perm.replace("[^+=-]","")
+            tar = perm.replace("[^ugo]","").sanatize
+            per = perm.replace("[^rwx]","").sanatize
+
+            if len(op) != 1 then return Error.New("InputError","Invalid permission format","File.chmod")
+            for u in tar 
+                operations.push(u+op+per.replace("-",""))
+            end for
+            outt = self.set_permissions(operations,recursive)
+            if outt isa Error then return outt.trace("File.chmod") 
+            if outt isa Success then 
+                logger.debug("changed "+self.path+" from " + intial_perms + " to " + self.permissions, "File")
+                return outt
+            end if
+        else 
+            return Error.New("InputError","invalid format: "+perm,"File.chmod")
+        end if 
+        return Error.New("InputError","invalid format: "+perm,"File.chmod")
+    end function
+    File.set_permissions = function(ops,recursive=false)
+        current = str(self.permissions)
+        cu = {"u":current[1:4],"g":current[4:7],"o":current[7:10]}
+        for op in ops 
+            target = op.replace("[^ugo]","").sanatize
+            operator = op.replace("[^+=-]","").sanatize
+            perms = op.replace("[^rwx]","").sanatize
+            for p in target 
+                if operator == "+" then 
+                   r = chmod(self.obj,p+"+"+perms,recursive)
+                else if operator == "-" then 
+                   r = chmod(self.obj,p+"-"+perms,recursive)
+                else if operator == "=" then 
+                    r = chmod(self.obj,p+"-rwx",recursive)
+                    if not perms.is_null then r = chmod(self.obj,p+"+"+perms,recursive)
+                else 
+                    return Error.New("ChmodError","Invalid operator: "+operator,"File.chmod")
+                end if
+                if not r.is_null then // chmod reuturns "" on success, string is an error message
+                    return Error.New("ChmodError",r ,"File.chmod") 
+                end if
+            end for
+        end for 
+        return Success.New("Permissions updated successfully.")
+    end function
+    File.set_owner = function(Owner,recursive=false)
+        Owner = str(Owner)[0:15]
+        x = set_owner(self.obj,Owner,recursive)
+        if x == "" then return Success.New("Owner updated successfully.")
+        if x isa string then return Error.New("file_error","Failed to set owner. "+x,"File.set_owner")
+        return Error.New("file_error","Unknown error occurred while setting owner.","File.set_owner")
+    end function
+    File.set_group = function(Group,recursive=false)
+        Group = str(Group)[0:15]
+        if len(Group) == 0 then return Error.New("file_error","Group name cannot be empty.","File.set_group")
+        x = set_group(self.obj,Group,recursive)
+        if x == "" then return Success.New("Group updated successfully.")
+        if x isa string then return Error.New("file_error","Failed to set group. "+x,"File.set_group")
+        return Error.New("file_error","Unknown error occurred while setting group.","File.set_group")
+    end function
+    File.valid_types={"f":"folder","b":"binary","c":"code","l":"log","i":"image","t":"text"}
+    File.file_type = function
+        file = self.obj
+        if file.is_folder then return "folder"
+        if file.is_binary and self.size == 3884600 and file.name[-3:] == "log"then return "log"
+        if len(file.name) > 4 and file.name[-3:] == "src" then return "code"
+        if len(file.name) > 4 and file.name[-3:] == "img" then return "image"
+        if file.is_binary then return "binary"
+        return "text"
+    end function
+    // Returns True if calculated size of the file does not match the raw size, indicating it has been renamed
+    File.has_been_renamed = function
+        os = self.name
+        as = to_int(self.size)
+        if os.is_match("\.so") then cs = os.GetSize(true) else cs = os.GetSize(false)
+        return as != cs
+    end function
+
+    File.list_files = function(tree=false,details=true,less_detailed=false,do_path=false,is_recursed=false)
+        if not self.is_folder then return Error.New(7,"Cannot list files of a non-folder.","File")
+        found = []
+        files = self.get_files + self.get_folders
+        if not is_recursed then 
+            if less_detailed then 
+                details = false
+                det = self.details
+                found.push("<#fff>Path EXP Owner Type Name".upper)
+                found.push([det.path, det.exp, det.owner, det.type, det.name].join(" ").trim)
+            else if details then 
+                found.push("<#fff>"+self.details.indexes.join(" ").upper.trim)
+                found.push(self.details.values.join(" ").trim)
+            end if
+        end if 
+        while len(files) > 0
+            file = files.pull
+            f = File.New(file)
+            line=f.color
+            if less_detailed then 
+                d = f.details
+                line = line + [f.path,d.exp, f.owner, d.type, f.name].join(" ")
+            else if details then 
+                line = line+f.details.values.join(" ")
+            else 
+                if do_path then 
+                    line = line + f.path 
+                else 
+                    line = line + f.name
+                end if
+            end if
+            found.push(line)
+
+            if tree and f.is_folder then 
+                found = found + f.list_files(tree,details,less_detailed,do_path,true)
+            end if 
+        end while
+        return found
+    end function
+    File.is_importable = function
+        return allow_import(self.obj)
+    end function
+
+    File.count_folders = function
+        return len(self.get_folders)
+    end function
+    File.count_files = function
+        return len(self.get_files)
+    end function
+    File.count_all = function
+        return self.count_files + self.count_folders
+    end function
+
+    File.color = function 
+        r = {
+            "code":"<#0f0>",
+            "binary":"<#ff0>",
+            "folder":"<#fa1>",
+            "symlink":"<#0ff>",
+            "text":"<#f0f>",
+            "log":"<#f90>",
+            "unknown":"<#999>",
+            "image":"<#f09>"
+        }
+        return r[self.file_type]
+    end function

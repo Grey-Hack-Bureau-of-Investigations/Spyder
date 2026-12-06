@@ -1,0 +1,29 @@
+FileInfoCMD = {"name":"fileinfo","alias":"fifo","category":"file"}
+    FileInfoCMD.args = [Arg.New("path","path").Alias("p").Info("The path of the file to get information about").Default("/")]
+    FileInfoCMD.short_desc = "Get information about a file."
+    FileInfoCMD.description = "Retrieves detailed information about a specified file, including its size, owner, group, permissions, and type."
+    FileInfoCMD.usage = "fileinfo -p <path>"
+    FileInfoCMD.requirements = {"object":"file"}
+
+    FileInfoCMD.__run__ = function(session, args) 
+            file = session.disk.grab_file(args.path)
+            if file isa Error then return file.trace("CMD:FILEINFO")
+            if not file isa File then return Error.New(1,"Unable to locate specified path","CMD:FILEINFO")
+            logger.debug("File Found. Compiling Info...", "FileInfoCMD")
+            info = {
+                "Name":file.name,
+                "Parent ":parent_path(args.path),
+                "Size ":str(file.size_hr),
+                "Bytes ":str(file.size),
+                "Owner ":file.owner,
+                "Group ":file.group,
+                "UserPerms ":file.effective_permissions,
+                "Permmisions ":file.permissions,
+                "Type ":file.file_type,
+                "Created":file.date,
+            }
+
+            text = "<"+Settings.OUTPUT.title+"><b>File information for "+file.path+"\n"+"=-="*7+char(13)+Utilities.table_print(info, ":")
+
+            return {"output": text,"data": info}
+        end function

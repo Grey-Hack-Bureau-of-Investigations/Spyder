@@ -1,0 +1,112 @@
+/*
+    Injects are ment to be weird. cause idk how to use them 
+*/
+AppendFileCMD = {
+    "name": "append_file",
+    "alias": ">>",
+    "hidden": true,
+    "description": "Will only add new content to the existing file without overwriting the current content.",
+    "short_desc":"Appends output to the specified file.",
+    "usage": "ps >> file.txt",
+    "args":[
+        Kwarg.New("input","string","i").Description("The input data that will be appended to the file.").Required(false).Input(true),
+        Arg.New("output_file","path","f").Description("The file to which the output should be appended."),
+        Kwarg.New("session","string","s").Description("The session to which the output should be written, if applicable.").Required(false),
+    ]
+}
+AppendFileCMD.__run__ = function(session, args)
+    if args.session != ""  then 
+        logger.warn("session selection disabled for now... sorry.")
+    end if
+     
+    if args.input == "" then 
+        return Error.New("NoInput","No input provided for appending to the file.","AppendFileCMD")
+    end if 
+    
+    WriteArgs = new WriteOutOp.__args__
+    WriteArgs.input = args.input
+    WriteArgs.output_mode = true
+    WriteArgs.output_session = session
+    WriteArgs.output_file = args.output_file
+    return WriteOutOp.__run__(session, WriteArgs)
+end function
+
+OverWriteFileCMD = {
+    "name": "overwrite_file",
+    "alias": ">",
+    "hidden": true,
+    "description": "Will overwrite the existing content of the specified file with the new content.",
+    "short_desc":"Overwrites the specified file with new content.",
+    "usage": "ps > file.txt",
+    "args":[
+        Kwarg.New("input","string","i").Description("The input data that will be appended to the file.").Required(false).Input(true),
+        Arg.New("output_file","path","f").Description("The file to which the output should be appended."),
+        Kwarg.New("session","string","s").Description("The session to which the output should be written, if applicable.").Required(false),
+    ]
+}
+OverWriteFileCMD.__run__ = function(session, args)
+    if args.session != ""  then 
+        logger.warn("session selection disabled for now... sorry.")
+    end if
+    WriteArgs = new WriteOutOp.__args__
+    WriteArgs.input = args.input
+    WriteArgs.output_mode = false
+    WriteArgs.output_session = session
+    WriteArgs.output_file = args.output_file
+    return WriteOutOp.__run__(session, WriteArgs)
+end function
+
+WriteOutOp = {
+    "initiator":{
+        ">>": AppendFileCMD,
+        ">": OverWriteFileCMD
+    }
+}
+WriteOutOp.__args__ ={
+    "classID":"WRITE_OP",
+    "input":null, // The input data that will be written to the file, typically the output of a previous command. or direct text input.
+    "output_mode":false, // true for append mode, false for overwrite mode
+    "output_session":null, // The session to which the output should be written, if applicable.
+    "output_file":null // The file to which the output should be written.
+    }
+
+
+
+
+WriteOutOp.__run__ = function(session,args)
+    if args.input == null then args.input = Sys.fetch    
+    //session = args.output_session
+
+    file = session.disk.grab_file(args.output_file)
+    if file isa Error then
+        if not session.Computer isa Error then
+            if args.output_file[0] !=  "/" then 
+                parent_dir = session.dir
+                file_name = args.output_file
+            else 
+                parent_dir = parent_path(args.output_file)
+                file_name = child_name(args.output_file)
+            end if 
+            file = session.Computer.touch(parent_dir, file_name)
+        else
+            return Error.New("WriteError","Cannot create an output file","WriteOut.RUN")
+        end if
+    end if
+    inital_content = hash(file.get_content)
+    
+    if args.output_mode then 
+        E = file.set_content(file.get_content + args.input)
+    else 
+        E = file.set_content(args.input)
+    end if
+    if hash(file.get_content) == inital_content then
+        logger.warn("File content may not have been successfully written.")
+    end if 
+    if E isa Error then
+        return E.trace("WriteOut.RUN")
+    end if
+    
+    
+    return {"output": "Successfully " +["wrote", "appended"][args.output_mode] +" to " + args.output_file, "data": file.get_content}
+    
+end function    

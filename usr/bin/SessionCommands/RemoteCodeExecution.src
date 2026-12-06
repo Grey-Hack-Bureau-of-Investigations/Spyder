@@ -1,0 +1,21 @@
+// @ignore-file unresolved-reference
+RemoteCodeExecutionCMD = {
+    "name": "remote_code_execution",
+    "alias": "rce",
+    "description": "Execute remote code on a target system by typing in scripts",
+    "short_desc": "Execute remote code on a target system",
+    "usage": "rce <script> / echo /malware.txt | rce ",
+    "args": [
+        Arg.New("payload","string","p").Info("Script to execute remotely on the current shell. wrap it in ' ' if it has spaces")
+    ],
+    "requirments":{"ClassValue":1.5}
+}
+
+RemoteCodeExecutionCMD.__run__ = function(session, args)
+    if not session.hasIndex("Shell") and not session.Shell isa Shell then return Error.New("InvalidSession","The current session is not capable of running remote code","RCE_CMD")
+    success = session.Shell.rce(args.payload)
+    if success isa Error then return success.trace("rce_cmd")
+    if success == false then return Error.New("ExecutionFailed","The remote code execution failed","RCE_CMD")
+    return {"output": "Remote code executed successfully","data":success}
+end function
+    

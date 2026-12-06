@@ -1,0 +1,36 @@
+WhoisCMD = {}
+WhoisCMD.name = "whois"
+WhoisCMD.alias = "nslookup"
+WhoisCMD.description = "Performs a whois/nslookup lookup on a target domain."
+WhoisCMD.usage = "whois <ip>"
+WhoisCMD.requirements = [CommandLoader.ValidRequirments.Connection.connected]
+WhoisCMD.short_desc = "Perform a whois lookup on a target IP address."
+WhoisCMD.class = "Utility"
+WhoisCMD.args = [
+    Arg.New("ip","ip","i").Description("The target IP address to lookup.").Required(true)
+]
+
+// Whois lookup command. Uses the whois library to perform a lookup on the target IP address and returns relevant information such as domain, admin contact, email, phone number, and whether the target is associated with Nuero.
+WhoisCMD.__run__ = function(kernel,args)
+    
+    ip = args.ip
+    if not is_valid_ip(ip) then 
+        return Error.New("InvalidArgument","The provided IP address is not valid.","whois")
+    end if
+    data = whois(ip)
+    parse = data.split("\n")
+    infoLines = parse
+    who = {}
+    who.domain = infoLines[0].split(":")[1].trim
+    who.admin = infoLines[1].split(":")[1].trim
+    who.email = infoLines[2].split(":")[1].trim
+    who.phone = infoLines[3].split(":")[1].trim
+    who.nuero = data.lower.is_match("neurobox")
+    to_out = "<"+Settings.CLI.topline + "><b>Domain: </b><" + Settings.CLI.input +">" + who.domain + "\n"
+    to_out = to_out + "<"+Settings.CLI.topline + "><b>Admin Contact: </b><" + Settings.CLI.input + ">" + who.admin + "\n"
+    to_out = to_out + "<"+Settings.CLI.topline + "><b>Email: </b><" + Settings.CLI.input + ">" + who.email + "\n"
+    to_out = to_out + "<"+Settings.CLI.topline + "><b>Phone: </b><" + Settings.CLI.input + ">" + who.phone + "\n"
+    to_out = to_out + ["","\n<b><color=red>Nuerobox!!!</color></b>"][who.nuero]
+
+    return {"output":to_out,"data":who}
+end function

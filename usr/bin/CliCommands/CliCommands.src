@@ -1,0 +1,13 @@
+logger.debug("loading CLI commands...", "CliCommands")
+#include "Commands.src"
+#include "Help.src"
+#include "Clear.src"
+#include "Echo.src"
+#include "Logs.src"
+
+CommandLoader.ImportCommand(CommandsCMD,"CLI")
+CommandLoader.ImportCommand(HelpCMD,"CLI")
+CommandLoader.ImportCommand(ClearCMD,"CLI")
+CommandLoader.ImportCommand(EchoCMD,"CLI")
+CommandLoader.ImportCommand(LogsCMD,"CLI")
+//CommandLoader.ImportCommand(ExitCMD,"CLI")

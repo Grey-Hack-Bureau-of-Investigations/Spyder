@@ -1,0 +1,7 @@
+logger.debug("loading network commands...", "NetworkCommands")
+#include "Nmap.src"
+#include "ScanLan.src"
+__class__ = "Network"
+
+CommandLoader.ImportCommand(NmapCMD,_class_)
+CommandLoader.ImportCommand(ScanLan_CMD,_class_)

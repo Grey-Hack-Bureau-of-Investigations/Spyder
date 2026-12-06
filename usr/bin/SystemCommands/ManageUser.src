@@ -1,0 +1,56 @@
+UserAddCMD ={
+    "name":"useradd",
+    "alias":"u+",
+    "category":"system",
+    "short_desc":"Add a new user to the system.",
+    "usage":"useradd [username] [password] (group)",
+    "description":"Creates a new user account on the system with the specified username and optional parameters.",
+    "args":[
+        Arg.New("user","string").Info("The username of the new user to be added.").Required(true),
+        Arg.New("password","string").Info("The password for the new user account.").Required(false),
+        Arg.New("group","string").Info("The group to which the new user will be added.")
+    ],
+    "requires":{"ClassValue":1}
+
+}
+UserAddCMD.__run__ = function(system, args)
+    if args.password == "" then args.password = Interface.password_input("Enter password for new user")
+    if args.password isa Error then 
+        logger.warn("Using default password: X")
+        args.password = "X"
+    end if
+    r = system.Computer.create_user(args.user, args.password)
+    if r isa Error then 
+        return r.trace("UserAddCMD.__run__")
+    end if
+    if r == 1 then 
+        return {"output":"user " + args.user + " created successfully.","data":r}
+    end if
+    return {"output":"user " + args.user + " failed to create.","data":r}
+end function
+
+UserDeleteCMD ={
+    "name":"userdel",
+    "alias":"u-",
+    "category":"system",
+    "short_desc":"Delete a user from the system.",
+    "usage":"userdel [username]",
+    "description":"Deletes an existing user account from the system with the specified username.",
+    "requires":{"ClassValue":1},
+    "args":[
+        Arg.New("user","string").Info("The username of the user to be deleted.").Required(true),
+        Arg.New("clean","bool","c").Info("Whether to erase the users /home or not.").Default(false)
+    ]
+
+}
+UserDeleteCMD.__run__ = function(system, args)
+    if args.user == "root" then return {"output":"cannot delete root user.","data":[]}
+    r = system.Computer.delete_user(args.user, args.clean)
+    if r isa Error then 
+        return r.trace("UserDeleteCMD.__run__")
+    end if
+    if r == 1 then 
+        return {"output":"user " + args.user + " deleted successfully.","data":r}
+    end if
+    return {"output":r,"data":r}
+end function

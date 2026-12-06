@@ -1,0 +1,14 @@
+logger.debug("loading kernel commands...", "KernelCommands")
+#include "Enviorment.src"
+#include "Error.src"
+#include "Debug.src"
+#include "SettingsExplorer.src"
+#include "Sessions.src"
+
+_class_ = "Kernel"
+
+CommandLoader.ImportCommand(EnvCMD,_class_)
+CommandLoader.ImportCommand(ErrorCMD,_class_)
+CommandLoader.ImportCommand(DebugCMD,_class_)
+CommandLoader.ImportCommand(SettingsCMD,_class_)
+CommandLoader.ImportCommand(Sessions_CMD,_class_)

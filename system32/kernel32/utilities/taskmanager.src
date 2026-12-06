@@ -1,0 +1,23 @@
+Tasks = []
+
+Task = {}
+Task.version = 0
+Task.Proccess = {
+    "origin":null,
+    "id":null,
+    "status":null,
+    "calls":[],
+    "time":{
+        "start":null,
+        "end":null
+        },
+    "data":{},
+    "errors":[]
+    }
+Task.New = function(origin)
+    task = new Task
+    task.Proccess.origin = origin
+end function
+Task.Follow = function(proccess)
+
+end function

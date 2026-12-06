@@ -1,0 +1,16 @@
+EchoCMD = {
+    "name":"echo",
+    "description":"The Echo command is used to display a line of text or a message to the standard output. when used in command piping can display the output of the previous command.",
+    "usage":"echo [message] : ls /root | grep somehting | echo ",
+    "args":[
+      Arg.New("message","string","m").Description("The message to be displayed by the Echo command.").Input(true)
+    ],
+    "short_desc":"Display a message to the standard output.",
+
+}
+EchoCMD.__run__ = function(session,args)
+    msg = args.message
+    //out = [msg]
+    //output = str(out)[1:-1]
+    return {"output":msg,"data":args.message}
+end function 

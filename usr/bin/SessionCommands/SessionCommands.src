@@ -1,0 +1,32 @@
+logger.debug("loading SessionCommands", "SessionCommands")
+#include "ChangeDirCMD.src"
+#include "MakeDirectory.src"
+#include "DiskCommands.src"
+#include "FindFile.src"
+#include "Touch.src"
+#include "TreeCmd.src"
+#include "Processes.src"
+#include "Kill.src"
+#include "ComputerInfo.src"
+#include "InitiateSystem.src"
+#include "FileExchange.src"
+#include "InitiateSystem.src"
+#include "RemoteCodeExecution.src"
+#include "Launch.src"
+#include "Jump.src"
+CommandLoader.ImportCommand(ChangeDirCMD,"Session")
+CommandLoader.ImportCommand(FindFileCMD,"Session")
+CommandLoader.ImportCommand(TreeCMD,"Session")
+CommandLoader.ImportCommand(MkdirCMD,"Session")
+CommandLoader.ImportCommand(TouchCMD,"Session")
+CommandLoader.ImportCommand(DiskCMDS,"Session")
+CommandLoader.ImportCommand(ProcessesCMD,"Session")
+CommandLoader.ImportCommand(KillCMD,"Session")
+CommandLoader.ImportCommand(ComputerInfoCMD,"Session")
+CommandLoader.ImportCommand(InitiateSystemCMD,"Session")
+CommandLoader.ImportCommand(UploadCMD,"Session")
+CommandLoader.ImportCommand(DownloadCMD,"Session")
+CommandLoader.ImportCommand(RemoteCodeExecutionCMD,"Session")
+CommandLoader.ImportCommand(LaunchCMD,"Session")
+CommandLoader.ImportCommand(JumpCMD,"Session")
+CommandLoader.ImportCommand(InitiateSystemCMD,"Session")

@@ -1,0 +1,24 @@
+ChangeDirCMD = {
+    "name":"change_directory",
+    "alias":"cd",
+    "description":"Change the current working directory.",
+    "short_desc":"Change the directory.",
+    "usage":"cd /",
+    "args":[
+        Arg.New("directory","path","d").Description("The directory to change to.").Required(true)
+    ],
+
+}
+ChangeDirCMD.__run__ = function(kernel, args)
+    dir = args.directory
+    if dir == null then
+        return Error.New("InvalidArgument","Directory argument is required.","ChangeDirCMD.__run__")
+    end if
+    if kernel.disk.all_folder_paths.indexOf(dir) == null then
+        return Error.New("InvalidArgument","Directory '<u>"+dir+"</u>' does not exist. try 'disk update' to refresh","ChangeDirCMD.__run__")
+    end if
+    kernel.dir= dir
+    kernel.ENV.DIR = dir
+    return {"output":"Directory changed to '<u>"+dir+"</u>'","data":kernel,"update":true}
+
+end function

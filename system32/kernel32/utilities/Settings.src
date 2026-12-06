@@ -1,0 +1,164 @@
+Settings = {}
+Settings.__load__ = function(data)
+    for cat in data 
+        header = cat.key
+        table = cat.value
+        if table isa map then
+            if not Settings.hasIndex(header) then 
+                Kernel.Errors.push(Error.New("InvalidConfig","Skipping invalid settings category: " + header,"SettingsLoader"))
+                continue
+            end if
+            for info in table
+                if not Settings[header].hasIndex(info.key) then 
+                    Kernel.Errors.push(Error.New("InvalidConfig","Skipping invalid setting: " + header + "." + info.key,"SettingsLoader"))
+                    continue
+                end if
+                Settings[header][info.key] = info.value
+            end for
+        end if 
+    end for
+end function
+
+
+//[GENERAL]
+Settings.GENERAL = {}
+Settings.GENERAL.autoupdate=true
+Settings.GENERAL.autoproxy=false
+Settings.GENERAL.autochmod=false 
+Settings.GENERAL.log_netsessions=true
+
+
+
+Settings.ENCRYPTION = {}
+Settings.ENCRYPTION.default_mode = "AES-CBC"
+Settings.ENCRYPTION.default_standard = 256
+Settings.ENCRYPTION.encrypted_logs = true
+Settings.ENCRYPTION.encrypted_database = false 
+Settings.ENCRYPTION.encrypted_servers = true
+Settings.ENCRYPTION.encrypted_ssh_proxys = false 
+
+
+//[OBJECT]
+Settings.OBJECT = {}
+Settings.OBJECT.shell = "#3EC953"
+Settings.OBJECT.ftpshell = "#139191"
+Settings.OBJECT.computer = "#C93EB5"
+Settings.OBJECT.ftpcomputer = "#ff0101"
+Settings.OBJECT.file = "#C9983E"
+Settings.OBJECT.ftpfile = "#ff9191"
+Settings.OBJECT.partial = "#fff101"
+Settings.OBJECT.firewall = "#7DD274"
+Settings.OBJECT.password = "#74ACD2"
+Settings.OBJECT.settings = "#C974D2"
+Settings.OBJECT.trafficlight = "#D29A74"
+Settings.OBJECT.failed = "#911313"
+
+//[PERM]
+Settings.PERM = {}
+Settings.PERM.unknown = "#444"
+Settings.PERM.observer = "#404"
+Settings.PERM.guest = "#56e"
+Settings.PERM.user = "#e84"
+Settings.PERM.root = "#e43"
+
+
+//[LOGGER]
+Settings.LOGGER = {}
+Settings.LOGGER.info = "#81C784" // soft green
+Settings.LOGGER.debug = "#64B5F6" // soft blue
+Settings.LOGGER.error = "#E57373" // soft red
+Settings.LOGGER.critical = "#C62828" // deep red
+Settings.LOGGER.warn = "#FFB74D" // soft orange
+Settings.LOGGER.errortype = "#F66F66"
+
+
+//[CLI]
+Settings.CLI = {}
+Settings.CLI.topline = "#FF5555"
+Settings.CLI.system = "#FF8000"
+Settings.CLI.session = "#FF0040"
+Settings.CLI.bottomline = "#FF4149"
+Settings.CLI.input = "#C90020"
+Settings.CLI.rootuser = "#FF0000"
+Settings.CLI.user = "#00FF00"
+Settings.CLI.guest = "#FFFF00"
+
+//[OUTPUT]
+Settings.OUTPUT = {}
+Settings.OUTPUT.feild = "#C9983E"
+Settings.OUTPUT.data = "#3EC953"
+Settings.OUTPUT.primary = "#C974D2"
+Settings.OUTPUT.secondary = "#74ACD2"
+Settings.OUTPUT.header = "#D29A74"
+Settings.OUTPUT.title = "#7DD274"
+Settings.OUTPUT.body = "#fff101"
+Settings.OUTPUT.output = "#2fffa2" 
+
+//[FILES]
+Settings.FILES = {}
+Settings.FILES.folder = "#fa1"
+Settings.FILES.binary = "#ff0"
+Settings.FILES.file = "#f0f"
+Settings.FILES.text = "#f0f"
+Settings.FILES.code = "#0f0"
+Settings.FILES.symlink = "#0ff"
+Settings.FILES.log = "#f90"
+Settings.FILES.image = "#f09"
+
+//[INPUTS] 
+Settings.INPUTS = {}
+Settings.INPUTS.shell = "〉"
+Settings.INPUTS.computer = "〢"
+Settings.INPUTS.file = ":〰"
+Settings.INPUTS.disk = ":〰"
+
+
+// note: ./path refers uses duck as the working dir. 
+// for example: /sys/duck/Database
+
+//[PATHS]
+Settings.PATHS = {} 
+Settings.PATHS.spider="/sys/Duck"
+// last word must be Spider or you will get a WindowsError and install will fail.
+Settings.PATHS.database="./Database"
+Settings.PATHS.config="./Config"
+Settings.PATHS.passwords="./Passwords"
+Settings.PATHS.logs="./Logs"
+Settings.PATHS.libs="./Libs"
+Settings.PATHS.safelibs="./Libs/safe"
+Settings.PATHS.poisonlibs="./Libs/poison"
+
+
+// We have no reason to violate this. 
+// Mail is used to assist with builtin features such as
+// autosolve missions currently unsupported. expeceted release: 0.3.5
+//[PRIVACY]
+Settings.PRIVACY = {}
+Settings.PRIVACY.readmail=false
+Settings.PRIVACY.readbank=false
+Settings.PRIVACY.writelogs=false
+
+//[KEYS]
+Settings.KEYS = {}
+Settings.KEYS.enabled=false
+Settings.KEYS.encryption="SecretEncryptionKey"
+Settings.KEYS.filepassword="GBI"
+
+//[EXPLOIT]
+Settings.EXPLOIT = {}
+Settings.EXPLOIT.autopassword="X"
+// @ implement 
+Settings.EXPLOIT.use_local_metaxploit = true
+
+
+//unsupported expeceted release: 0.2.8
+// rquires rework of the TOML parser to support proxy settings properly
+// altho... not really cause i could just do. server1 = "user:ip:port:password"
+
+Settings.PROXIES = {}
+Settings.PROXIES.enabled=false
+Settings.PROXIES.example_server = "user@ip:port#password"
+
+//unsupported expeceted release: 0.3.0 -- ftpshell only!
+Settings.DBSERVER = {}
+Settings.DBSERVER.enabled=false

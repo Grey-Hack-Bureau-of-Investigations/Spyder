@@ -1,0 +1,64 @@
+// description This file contains constants that are used throughout the system.
+Constants = {}
+    // End of line character, used for splitting lines in text files and outputs.
+    Constants.EOL = char(10)
+    // Carriage return character, used for splitting lines in text files and outputs.
+    Constants.CR = char(13)
+    // Doubble quote character, used for parsing arguments and strings.
+    Constants.QUOTE = char(34)
+    // Space character
+    Constants.SPACE = char(32)
+    Constants.TAB = char(9)
+    // Pipe character, used for separating commands in a command chain. |
+    Constants.PIPE = char(124)
+    
+ValidServiceAlias = {
+    "bank_account": "libsql",
+    "bank": "libsql",
+    "chat": "libchat",
+    "criminals": "libsql",
+    "employees": "libsql",
+    "ftp": "libftp",
+    "http": "libhttp",
+    "repository": "librepository",
+    "repo": "librepository",
+    "router": "kernel_router",
+    "kernel_router": "kernel_router",
+    "rshell": "librshell",
+    "smtp": "libsmtp",
+    "ssh": "libssh",
+    "students": "libsql",
+    }
+ValidLibNames = [
+    "aptclient.so","blockchain.so",
+    "crypto.so","init.so","kernel_module.so",
+    "kernel_router.so","libadb.so","libcam.so",
+    "libchat.so","libftp.so","libhttp.so","librepository.so",
+    "librshell.so","libsmartappliance.so","libsmtp.so",
+    "libsql.so","libssh.so","libtrafficnet.so",
+    "metaxploit.so","net.so"]
+ValidServiceNames = ValidServiceAlias.indexes
+
+ImportableLibs =[
+    "aptclient.so",
+    "blockchain.so",
+    "crypto.so",
+    "metaxploit.so",
+    "blockchain.so",
+    ]
+
+ValidLibAlias = [
+    "aptclient",
+    "blockchain",
+    "crypto",
+    "metaxploit",
+    "kernel_router",
+    "ftp",
+    "http",
+    "repository",
+    "rshell",
+    "ssh",
+    "trafficnet",
+    "smartappliance",
+    "smtp"
+]

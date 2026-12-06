@@ -1,0 +1,121 @@
+// @ignore-file unresolved-reference
+AesCMD = {
+    "name":"aes",
+    "alias":"e256",
+    "description": "Interface for the internal AES framework, can encrypt/decrypt text files and or regular text",
+    "short_desc":"AES framwork as a command",
+    "usage":"aes -e/--encrypt|-d/--decrypt -f/--file /etc/passwd -s/--standard 256 -k/--key MasterPassword -fd/--filedestination /etc/passwd.aes",
+    "args":[
+        Kwarg.New("encrypt","bool","e").Info("Sets the Encryption mode"),
+        Kwarg.New("decrypt","bool","d").Info("Sets the Decryption mode"),
+        Kwarg.New("file","path","f").Info("Source file to read from"),
+        Kwarg.New("text","string","t").Info("Text to encrypt insead of file"),
+        Kwarg.New("standard","int","s").Info("AES standard to use: 64,128,192,256,512").Default(256).Enum(["64","128","192","256","512"]),
+        Kwarg.New("encryption_key","string","k").Info("Key to Encrypt/Decrypt the file/text"),
+        Kwarg.New("file_destination","path","fd").Info("file path to save the encryption/decryption results to"),
+        Kwarg.New("hex_input","bool","hi").Info("Indicates if the input text is in hexadecimal format instead of raw text"),
+        Kwarg.New("hex_output","bool","ho").Info("Indicates if the output text should be in hexadecimal format instead of raw text")
+    ]
+}
+
+
+AesCMD.save_file= function(session,text,path)
+    if not text or text == "" then return Error.New("InvalidInput","Input can not be null","AES.CMD")
+    if not path or path == "" then return Error.New("InvalidPath","Destination path can not be null","AES.CMD")
+    file_obj = session.disk.grab_file(path)
+    if file_obj isa Error then 
+        if not session.Computer or session.Computer isa Error then return Error.New("InvalidSession","Session does not have a valid computer object to create a file","AES.CMD") end if
+        file_obj = session.Computer.touch(parent_path(path),child_name(path),text)
+        if file_obj isa Error then return file_obj.trace("AES.CMD")
+        return {"output": "Text saved to: "+path, "data": {"file": file_obj,"text": text}}
+    else 
+        er = file_obj.set_content(text)
+        if er isa Error then return er.trace("AES.CMD") else return {"output": "Text saved to: "+path, "data": {"file": file_obj,"text": text}}
+    end if 
+end function 
+
+AesCMD.__run__= function(session,args)
+    if args.encrypt and args.decrypt then return Error.New("ToManyArguments","You can not encrypt and decrypt at the same time. What would be the point.","AES.CMD")    
+    if not args.encrypt and not args.decrypt then return Error.New("InvalidArguments","You Really Should provide an option(-e/-d), thats kinda the whole point of the command.","AES.CMD")
+    aes_text =""
+
+    
+    if not AES.SupportedSizes.indexOf(args.standard) then return Error.New("UnsupportedStandard","The AES standard "+str(args.standard)+" is not supported.","AES.CMD")
+
+    if args.file and args.file != "" then 
+        src = session.disk.grab_file(args.file)
+        if src isa Error then return src.trace("AES.CMD")
+        if src.is_binary or src.is_folder or src.is_symlink then return Error.New("InvalidFileObject","Can not read a binary or symlinkd file.","AES.CMD")
+        aes_text = src.get_content
+        if aes_text isa Error then return aes_text.trace("AES.CMD")
+    else 
+        aes_text = args.text
+    end if 
+
+    if args.decrypt and args.text != "" and not args.hex_input then 
+        logger.warn("Terminal parsing/input may alter the input text for decryption and result in failed decryption. Use text file for better results.")
+    end if
+
+    if args.decrypt and not args.hex_input then
+        aes_text = AES.RawToHex(aes_text)
+        if aes_text isa Error then return aes_text.trace("AES.CMD")
+        logger.debug("Changing Text to Hex for decryption: "+aes_text, "AesCMD")
+    end if
+
+
+    if not args.encryption_key or args.encryption_key == "" then 
+        args.encryption_key = AES_MASTERKEY
+    end if 
+    if not aes_text isa string or aes_text == "" then return Error.New("InvalidInput","Input can not be null","AES.CMD")
+
+    bits= args.standard
+    if bits == 64 then
+        cipher = Kernel.Cipher64
+    else if bits == 128 then
+        cipher = Kernel.Cipher128
+    else if bits == 192 then
+        cipher = Kernel.Cipher192
+    else if bits == 256 then
+        cipher = Kernel.Cipher256
+    else if bits == 512 then
+        cipher = Kernel.Cipher512
+    else
+        // another fall back just in case the bit gets mutated some how via code rot. lol. a meme inside of code no one will read. 
+        return Error.New("UnsupportedStandard","The AES standard "+str(bits)+" is not supported.","AES.CMD")
+    end if
+    if logger.stdbg then
+        cipher.SetDebug(2)
+    end if 
+    key = cipher.GenerateKey(args.encryption_key,bits)
+    if key isa Error then return key.trace("AES.CMD")
+
+    key_set = cipher.SetKey(key)
+    if key_set isa Error then return key_set.trace("AES.CMD")
+
+    if args.encrypt then
+        logger.debug("Encrypting text with AES standard "+str(bits), "AesCMD")
+        iv = cipher.GenerateIV()
+        aes_text = cipher.Encrypt(aes_text,iv)
+        if aes_text isa Error then return aes_text.trace("AES.CMD")
+        if args.hex_output then
+            pretty_text = aes_text
+        else
+            pretty_text = AES.HexToRaw(aes_text)
+            if pretty_text isa Error then return pretty_text.trace("AES.CMD")
+        end if
+    else if args.decrypt then
+        logger.debug("Decrypting text with AES standard "+str(bits), "AesCMD")
+        pretty_text = cipher.Decrypt(aes_text)
+        if pretty_text isa Error then return pretty_text.trace("AES.CMD")
+    else
+        return Error.New("InvalidArguments","You must specify either encrypt or decrypt.","AES.CMD")
+    end if 
+    if args.file_destination and args.file_destination != "" then
+        return AesCMD.save_file(session,pretty_text,args.file_destination)
+    else 
+        return {
+            "output": pretty_text,
+            "data": pretty_text
+        }
+    end if
+end function

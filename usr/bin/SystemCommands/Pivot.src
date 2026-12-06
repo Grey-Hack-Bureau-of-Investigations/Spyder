@@ -1,0 +1,53 @@
+// @ignore-file unresolved-reference
+PivotCMD={
+    "name":"pivot",
+    "alias":"pv",
+    "category":"system",
+    "short_desc":"Pivot libs to another system.",
+    "usage":"pivot <target>",
+    "description":"Pivot the current session's libraries to another system specified by the target.",
+    "requires":{"ClassValue":1.5},
+    "args":[
+        Kwarg.New("target","string","t").Info("Take current system libraries and pivot them on to the target"),
+        Kwarg.New("source","string","s").Info("Take target system libraries and pivot them to the current session")
+    ]
+}
+PivotCMD.__run__ = function(session,args)
+    //logger.warn("warning: pivoting libraries between sessions after they have been initalized will stop metaLibs from being imported correctly")
+    target = to_int(args.target)
+    source = to_int(args.source)
+    if args.target != "" then 
+        sessions = Cloud.Sessions
+        if target >= len(sessions) then
+            return Error.New("IndexError","Index is outside list of active sessions","PivotCMD")
+        else 
+            target_session = sessions.values[target]
+            if target_session.uuid == Kernel.System.uuid then return Error.New("ProtectedAction","Kernel is a protected instance, you cant overwrite the kernel libs","PivotCMD")
+            if not target_session isa System then return Error.New("TypeError","Target session is not a System instance","PivotCMD")
+            if target_session.hasIndex("Libraries") then 
+                target_session.Libraries = session.Libraries
+                return {"output":"Libraries from "+session.uuid+" pivoted to session "+target_session.uuid,"data":session}
+            else
+                return Error.New("AttributeError","Target session does not have Libraries attribute","PivotCMD")
+            end if 
+        end if
+    else if args.source != "" then 
+        sessions = Cloud.Sessions
+        if source >= len(sessions) then
+            return Error.New("IndexError","Index is outside list of active sessions","PivotCMD")
+        else 
+            source_session = sessions.values[source]
+            if not source_session isa System then return Error.New("TypeError","Source session is not a System instance","PivotCMD")
+            if source_session.hasIndex("Libraries") then 
+                source_session_libs = source_session.Libraries
+                session.Libraries = source_session_libs
+                if session.hasIndex("ReloadMetaLibs") then session.ReloadMetaLibs
+                
+                return {"output":"Libraries from "+source_session.uuid+" pivoted to current session "+session.uuid,"update":true,"data":session}
+            else
+                return Error.New("AttributeError","Source session does not have Libraries attribute","PivotCMD")
+            end if 
+        end if
+    end if
+    return Error.New("ValueError","No valid target or source specified","PivotCMD")
+end function

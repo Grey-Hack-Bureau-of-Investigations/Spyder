@@ -1,0 +1,564 @@
+// @ignore-file unresolved-reference
+AES = {
+    "classID":"AES", 
+    "Version":"1.3.0",
+     "Debug":0, 
+     "Hex":"0123456789abcdef", 
+     "SBox":[], 
+     "InvSBox":[],
+     "Mul":{}, 
+     "SupportedSizes":[64,128,192,256,512]}
+// Debug levels: 0=off, 1=operations/errors, 2=block progress.
+AES.Log = function(level,message)
+    if self.Debug >= level then logger.debug(message, "AES")
+end function
+
+AES.SetDebug = function(level=1)
+    self.Debug = level
+    self.Log(1,"Debug enabled: "+str(level))
+end function
+AES.Xor = function(a,b)
+    return bitwise("^",a,b)
+end function
+AES.GMul = function(a,b)
+    v = 0
+    for i in range(0,7)
+        if b%2 == 1 then v = self.Xor(v,a)
+        hi = a >= 128
+        a = (a*2)%256
+        if hi then a = self.Xor(a,27)
+        b = floor(b/2)
+    end for
+    return v
+end function
+AES.GPow = function(a,n)
+    v = 1
+    while n > 0
+        if n%2 == 1 then v = self.GMul(v,a)
+        a = self.GMul(a,a)
+        n = floor(n/2)
+    end while
+    return v
+end function
+AES.RotateByte = function(a,n)
+    return (a*2^n)%256 + floor(a/2^(8-n))
+end function
+AES.Initialize = function()
+    if self.SBox.len == 256 then return true
+    self.Log(1,"Initializing AES tables")
+    for i in range(0,255)
+        self.InvSBox.push(0)
+    end for
+    for i in range(0,255)
+        x = 0
+        if i != 0 then x = self.GPow(i,254)
+        y = x
+        for j in range(1,4)
+            y = self.Xor(y,self.RotateByte(x,j))
+        end for
+        y = self.Xor(y,99)
+        self.SBox.push(y)
+        self.InvSBox[y] = i
+    end for
+    for m in [2,3,9,11,13,14]
+        t = []
+        for i in range(0,255)
+            t.push(self.GMul(i,m))
+        end for
+        self.Mul[m] = t
+    end for
+    self.Log(1,"Loaded and Ready for Cipher initialization")
+    return true
+end function
+AES.ToHex = function(bytes)
+    s = ""
+    for b in bytes
+        s = s + self.Hex[floor(b/16)] + self.Hex[b%16]
+    end for
+    return s
+end function
+AES.FromHex = function(s)
+    if s.len%2 != 0 then return Error.New("ValueError","Invalid hexadecimal input.","AES.FromHex")
+    s = s.lower
+    bytes = []
+    i = 0
+    while i < s.len
+        a = self.Hex.indexOf(s[i])
+        b = self.Hex.indexOf(s[i+1])
+        if a == null or b == null then return Error.New("ValueError","Invalid hexadecimal input.","AES.FromHex")
+        if a < 0 or b < 0 then return Error.New("ValueError","Invalid hexadecimal input.","AES.FromHex")
+        bytes.push(a*16+b)
+        i = i+2
+    end while
+    return bytes
+end function
+// Text is encoded as UTF-8 for Unicode code points.
+AES.ToBytes = function(s)
+    bytes = []
+    for c in s
+        n = c.code
+        if n < 128 then
+            bytes.push(n)
+        else if n < 2048 then
+            bytes.push(192+floor(n/64))
+            bytes.push(128+n%64)
+        else if n < 65536 then
+            if n >= 55296 and n <= 57343 then return Error.New("ValueError","Invalid Unicode text.","AES.ToBytes")
+            bytes.push(224+floor(n/4096))
+            bytes.push(128+floor(n/64)%64)
+            bytes.push(128+n%64)
+        else if n <= 1114111 then
+            bytes.push(240+floor(n/262144))
+            bytes.push(128+floor(n/4096)%64)
+            bytes.push(128+floor(n/64)%64)
+            bytes.push(128+n%64)
+        else
+            return Error.New("ValueError","Invalid Unicode text.","AES.ToBytes")
+        end if
+    end for
+    return bytes
+end function
+AES.FromBytes = function(bytes)
+    s = ""
+    i = 0
+    while i < bytes.len
+        b = bytes[i]
+        count = 0
+        n = b
+        low = 0
+        if b >= 240 and b <= 244 then
+            count = 3
+            n = b-240
+            low = 65536
+        else if b >= 224 and b <= 239 then
+            count = 2
+            n = b-224
+            low = 2048
+        else if b >= 194 and b <= 223 then
+            count = 1
+            n = b-192
+            low = 128
+        else if b >= 128 then
+            return Error.New("ValueError","Invalid UTF-8 input.","AES.FromBytes")
+        end if
+        if i+count >= bytes.len then return Error.New("ValueError","Invalid UTF-8 input.","AES.FromBytes")
+        j = 1
+        while j <= count
+            c = bytes[i+j]
+            if c < 128 or c > 191 then return Error.New("ValueError","Invalid UTF-8 input.","AES.FromBytes")
+            n = n*64+c-128
+            j = j+1
+        end while
+        if n < low or n > 1114111 then return Error.New("ValueError","Invalid UTF-8 input.","AES.FromBytes")
+        if n >= 55296 and n <= 57343 then return Error.New("ValueError","Invalid UTF-8 input.","AES.FromBytes")
+        s = s+char(n)
+        i = i+count+1
+    end while
+    return s
+end function
+AES.ExpandKey = function(key)
+    if key.len != 16 and key.len != 24 and key.len != 32 then return Error.New("ValueError","Expected a 16-, 24-, or 32-byte key.","AES.ExpandKey")
+    nk = key.len/4
+    nr = nk+6
+    expanded = key[:]
+    rc = 1
+    while expanded.len < 16*(nr+1)
+        offset = expanded.len
+        t = expanded[offset-4:offset]
+        if offset%key.len == 0 then
+            t = [t[1],t[2],t[3],t[0]]
+            for i in range(0,3)
+                t[i] = self.SBox[t[i]]
+            end for
+            t[0] = self.Xor(t[0],rc)
+            rc = self.Mul[2][rc]
+        else if nk == 8 and offset%key.len == 16 then
+            for i in range(0,3)
+                t[i] = self.SBox[t[i]]
+            end for
+        end if
+        for i in range(0,3)
+            expanded.push(self.Xor(expanded[offset-key.len+i],t[i]))
+        end for
+    end while
+    return expanded
+end function
+AES.AddRoundKey = function(s,k,r)
+    for i in range(0,15)
+        s[i] = self.Xor(s[i],k[r*16+i])
+    end for
+    return s
+end function
+AES.SubBytes = function(s,inverse=false)
+    box = self.SBox
+    if inverse then box = self.InvSBox
+    for i in range(0,15)
+        s[i] = box[s[i]]
+    end for
+    return s
+end function
+AES.ShiftRows = function(s,inverse=false)
+    t = s[:]
+    for r in range(0,3)
+        shift = r
+        if inverse then shift = 4-r
+        for c in range(0,3)
+            s[r+4*c] = t[r+4*((c+shift)%4)]
+        end for
+    end for
+    return s
+end function
+AES.MixColumns = function(s,inverse=false)
+    matrix = [2,3,1,1]
+    if inverse then matrix = [14,11,13,9]
+    for c in range(0,3)
+        offset = c*4
+        col = s[offset:offset+4]
+        for r in range(0,3)
+            v = 0
+            for j in range(0,3)
+                m = matrix[(j-r+4)%4]
+                x = col[j]
+                if m != 1 then x = self.Mul[m][x]
+                v = self.Xor(v,x)
+            end for
+            s[offset+r] = v
+        end for
+    end for
+    return s
+end function
+AES._EncryptBlock = function(block,key)
+    if block.len != 16 then return Error.New("ValueError","Expected a 16-byte block.","AES._EncryptBlock")
+    s = block[:]
+    nr = key.len/16-1
+    s = self.AddRoundKey(s,key,0)
+    for r in range(1,nr-1)
+        s = self.SubBytes(s)
+        s = self.ShiftRows(s)
+        s = self.MixColumns(s)
+        s = self.AddRoundKey(s,key,r)
+    end for
+    s = self.SubBytes(s)
+    s = self.ShiftRows(s)
+    return self.AddRoundKey(s,key,nr)
+end function
+AES._DecryptBlock = function(block,key)
+    if block.len != 16 then return Error.New("ValueError","Expected a 16-byte block.","AES._DecryptBlock")
+    s = block[:]
+    nr = key.len/16-1
+    s = self.AddRoundKey(s,key,nr)
+    r = nr-1
+    while r > 0
+        s = self.ShiftRows(s,true)
+        s = self.SubBytes(s,true)
+        s = self.AddRoundKey(s,key,r)
+        s = self.MixColumns(s,true)
+        r = r-1
+    end while
+    s = self.ShiftRows(s,true)
+    s = self.SubBytes(s,true)
+    return self.AddRoundKey(s,key,0)
+end function
+// Compatibility wrappers for direct core calls on AES.
+AES.EncryptBlock = function(block,key)
+    encrypted = self._EncryptBlock(block,key)
+    if encrypted isa Error then return encrypted.trace("AES.EncryptBlock")
+    return encrypted
+end function
+AES.DecryptBlock = function(block,key)
+    decrypted = self._DecryptBlock(block,key)
+    if decrypted isa Error then return decrypted.trace("AES.DecryptBlock")
+    return decrypted
+end function
+
+// CBC Errors: Cipher Block Chaining
+// AES-CBC with PKCS#7 padding
+
+// Cipher instances inherit helpers and shared lookup tables.
+AES.Cipher = new AES
+AES.Cipher.classID = "AES.Cipher"
+AES.Cipher.Bits = 256
+AES.Cipher.Keys = []
+AES.Cipher.Ready = false
+AES.New = function(bits=256)
+    if self.SupportedSizes.indexOf(bits) == null then
+        self.Log(1,"ERROR: Unsupported cipher size: "+str(bits))
+        return Error.New("ValueError","Unsupported cipher size.","AES.New")
+    end if
+    self.Log(1,"Creating cipher: "+str(bits)+" bits")
+    obj = new self.Cipher
+    obj.Bits = bits
+    obj.Keys = []
+    obj.Ready = false
+    return obj
+end function
+AES.Cipher.SetKey = function(hexkey)
+    self.Ready = false
+    self.Keys = []
+    self.Log(1,"SetKey: "+str(self.Bits)+"-bit cipher")
+    if hexkey == null then
+        return Error.New("ValueError","Missing key","AES.Cipher.SetKey")
+    end if
+    self.Log(1,"Expected hex characters: "+str(self.Bits/4)+", received: "+str(hexkey.len))
+    key = self.FromHex(hexkey)
+    if key isa Error then return key.trace("AES.Cipher.SetKey")
+    if key.len != self.Bits/8 then
+        self.Log(1,"ERROR: Expected "+str(self.Bits/8)+" key bytes, received "+str(key.len))
+        return Error.New("ValueError","Key must contain "+str(self.Bits/8)+" bytes.","AES.Cipher.SetKey")
+    end if
+    self.Log(1,"Key length valid; expanding round keys")
+    if self.Bits == 64 then
+        self.Log(1,"Custom 64-bit mode: expanding to AES-128")
+        key = key+key
+    end if
+    if self.Bits == 512 then
+        self.Log(1,"Custom 512-bit mode: dual AES-256")
+        first = self.ExpandKey(key[:32])
+        if first isa Error then return first.trace("AES.Cipher.SetKey")
+        second = self.ExpandKey(key[32:])
+        if second isa Error then return second.trace("AES.Cipher.SetKey")
+        self.Keys.push(first)
+        self.Keys.push(second)
+    else
+        expanded = self.ExpandKey(key)
+        if expanded isa Error then return expanded.trace("AES.Cipher.SetKey")
+        self.Keys.push(expanded)
+    end if
+    self.Ready = true
+    self.Log(1,"Key ready; schedules: "+str(self.Keys.len))
+    return true
+end function
+AES.Cipher.EncryptBlock = function(block)
+    if not self.Ready or block.len != 16 then
+        return Error.New("ValueError","EncryptBlock requires a ready cipher and 16-byte block","AES.Cipher.EncryptBlock")
+    end if
+    s = block[:]
+    for k in self.Keys
+        s = self._EncryptBlock(s,k)
+        if s isa Error then return s.trace("AES.Cipher.EncryptBlock")
+    end for
+    return s
+end function
+AES.Cipher.DecryptBlock = function(block)
+    if not self.Ready or block.len != 16 then
+        return Error.New("ValueError","DecryptBlock requires a ready cipher and 16-byte block","AES.Cipher.DecryptBlock")
+    end if
+    s = block[:]
+    i = self.Keys.len-1
+    while i >= 0
+        s = self._DecryptBlock(s,self.Keys[i])
+        if s isa Error then return s.trace("AES.Cipher.DecryptBlock")
+        i = i-1
+    end while
+    return s
+end function
+// Output format: hex IV followed by hex CBC ciphertext.
+AES.Cipher.EncryptBytes = function(bytes,ivHex)
+    if not self.Ready then
+        return Error.New("ValueError","EncryptBytes: key not set","AES.Cipher.EncryptBytes")
+    end if
+    self.Log(1,"EncryptBytes: "+str(bytes.len)+" input bytes")
+    if ivHex == null then
+        return Error.New("ValueError","Missing IV","AES.Cipher.EncryptBytes")
+    end if
+    iv = self.FromHex(ivHex)
+    if iv isa Error then return iv.trace("AES.Cipher.EncryptBytes")
+    if iv.len != 16 then
+        self.Log(1,"ERROR: IV must be 16 bytes; received "+str(iv.len))
+        return Error.New("ValueError","IV must contain 16 bytes.","AES.Cipher.EncryptBytes")
+    end if
+    data = bytes[:]
+    for b in data
+        if b < 0 or b > 255 or b != floor(b) then
+            return Error.New("ValueError","Invalid input byte","AES.Cipher.EncryptBytes")
+        end if
+    end for
+    pad = 16-data.len%16
+    self.Log(1,"PKCS7 padding: "+str(pad)+" bytes")
+    for i in range(1,pad)
+        data.push(pad)
+    end for
+    output = self.ToHex(iv)
+    prev = iv
+    i = 0
+    self.Log(1,"CBC encrypt blocks: "+str(data.len/16))
+    while i < data.len
+        self.Log(2,"Encrypt block "+str(i/16+1)+"/"+str(data.len/16))
+        block = data[i:i+16]
+        for j in range(0,15)
+            block[j] = self.Xor(block[j],prev[j])
+        end for
+        prev = self.EncryptBlock(block)
+        if prev isa Error then return prev.trace("AES.Cipher.EncryptBytes")
+        output = output+self.ToHex(prev)
+        i = i+16
+    end while
+    self.Log(1,"Encryption complete; hex characters: "+str(output.len))
+    return output
+end function
+AES.Cipher.DecryptBytes = function(packet)
+    if not self.Ready then
+        return Error.New("ValueError","DecryptBytes: key not set","AES.Cipher.DecryptBytes")
+    end if
+    if packet == null then
+        return Error.New("ValueError","Missing ciphertext","AES.Cipher.DecryptBytes")
+    end if
+    self.Log(1,"DecryptBytes: "+str(packet.len)+" hex characters")
+    data = self.FromHex(packet)
+    if data isa Error then return data.trace("AES.Cipher.DecryptBytes")
+    if data.len < 32 or data.len%16 != 0 then
+        self.Log(1,"ERROR: Invalid CBC packet length: "+str(data.len)+" bytes")
+        return Error.New("ValueError","Expected an IV followed by one or more complete ciphertext blocks.","AES.Cipher.DecryptBytes")
+    end if
+    prev = data[:16]
+    output = []
+    i = 16
+    self.Log(1,"CBC decrypt blocks: "+str(data.len/16-1))
+    while i < data.len
+        self.Log(2,"Decrypt block "+str(i/16)+"/"+str(data.len/16-1))
+        block = data[i:i+16]
+        plain = self.DecryptBlock(block)
+        if plain isa Error then return plain.trace("AES.Cipher.DecryptBytes")
+        for j in range(0,15)
+            output.push(self.Xor(plain[j],prev[j]))
+        end for
+        prev = block
+        i = i+16
+    end while
+    pad = output[output.len-1]
+    if pad < 1 or pad > 16 then
+        return Error.New("ValueError","Invalid CBC padding; check key or ciphertext","AES.Cipher.DecryptBytes")
+    end if
+    for i in range(1,pad)
+        if output[output.len-i] != pad then
+            return Error.New("ValueError","Invalid CBC padding; check key or ciphertext","AES.Cipher.DecryptBytes")
+        end if
+    end for
+    self.Log(1,"Decryption complete; output bytes: "+str(output.len-pad))
+    return output[:output.len-pad]
+end function
+AES.Cipher.Encrypt = function(s,ivHex)
+    self.Log(1,"Encrypt: encoding text")
+    bytes = self.ToBytes(s)
+    if bytes isa Error then return bytes.trace("AES.Cipher.Encrypt")
+    encrypted = self.EncryptBytes(bytes,ivHex)
+    if encrypted isa Error then return encrypted.trace("AES.Cipher.Encrypt")
+    return encrypted
+end function
+AES.Cipher.Decrypt = function(packet)
+    bytes = self.DecryptBytes(packet)
+    if bytes isa Error then return bytes.trace("AES.Cipher.Decrypt")
+    decoded = self.FromBytes(bytes)
+    if decoded isa Error then return decoded.trace("AES.Cipher.Decrypt")
+    return decoded
+end function
+AES.SelfTest = function()
+    self.Log(1,"Starting self-test")
+    plain = "00112233445566778899aabbccddeeff"
+    vectors = [[128,"000102030405060708090a0b0c0d0e0f","69c4e0d86a7b0430d8cdb78070b4c55a"],[192,"000102030405060708090a0b0c0d0e0f1011121314151617","dda97ca4864cdfe06eaf70a0ec0d7191"],[256,"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f","8ea2b7ca516745bfeafc49904b496089"]]
+    result = {}
+    for v in vectors
+        c = self.New(v[0])
+        if c isa Error then return c.trace("AES.SelfTest")
+        ready = c.SetKey(v[1])
+        if ready isa Error then return ready.trace("AES.SelfTest")
+        block = self.FromHex(plain)
+        if block isa Error then return block.trace("AES.SelfTest")
+        enc = c.EncryptBlock(block)
+        if enc isa Error then return enc.trace("AES.SelfTest")
+        dec = c.DecryptBlock(enc)
+        if dec isa Error then return dec.trace("AES.SelfTest")
+        result[v[0]] = self.ToHex(enc) == v[2] and self.ToHex(dec) == plain
+        self.Log(1,"AES-"+str(v[0])+" self-test: "+str(result[v[0]]))
+    end for
+    for bits in self.SupportedSizes
+        c = self.New(bits)
+        if c isa Error then return c.trace("AES.SelfTest")
+        ready = c.SetKey("01"*(bits/8))
+        if ready isa Error then return ready.trace("AES.SelfTest")
+        ok = true
+        for msg in ["","Hello World","0123456789abcdef","A longer message for CBC testing"]
+            packet = c.Encrypt(msg,"000102030405060708090a0b0c0d0e0f")
+            if packet isa Error then return packet.trace("AES.SelfTest")
+            decoded = c.Decrypt(packet)
+            if decoded isa Error then return decoded.trace("AES.SelfTest")
+            if decoded != msg then ok = false
+        end for
+        result["CBC-"+str(bits)] = ok
+        self.Log(1,"CBC-"+str(bits)+" self-test: "+str(ok))
+    end for
+    return result
+end function
+AES.HexToRaw = function(hex)
+    bytes = self.FromHex(hex)
+    if bytes isa Error then return bytes.trace("AES.HexToRaw")
+    result = ""
+    for b in bytes
+        result = result + char(b)
+    end for
+    return result
+end function
+AES.RawToHex = function(data)
+    bytes = []
+    for c in data
+        if c.code > 255 then return Error.New("ValueError","Raw input contains a character outside the byte range.","AES.RawToHex")
+        bytes.push(c.code)
+    end for
+    return self.ToHex(bytes)
+end function
+AES.GenerateKey = function(seed, bits=256)
+    if seed == null then return Error.New("ValueError","Missing seed or unsupported cipher size.","AES.GenerateKey")
+    if self.SupportedSizes.indexOf(bits) == null then
+        return Error.New("ValueError","Missing seed or unsupported cipher size.","AES.GenerateKey")
+    end if
+    seed = str(seed)
+    result = ""
+    counter = 0
+    length = bits / 4
+    while result.len < length
+        result = result + md5("AES:KEY:" + str(bits) + ":" + seed + ":" + str(counter))
+        counter = counter + 1
+    end while
+    return result[0:length]
+end function
+AES.GenerateIV = function(seed=null,random=null)
+    if random == null then 
+        random = new Random
+        random = random.init(256)
+    end if
+    bytes = []
+    for i in range(0,15)
+        bytes.push(floor(random.Next(256, 0)))
+    end for
+    result = self.ToHex(bytes)
+    if seed != null then
+        result = md5("AES:IV:" + str(seed) + ":" + result)
+    end if
+    return result
+end function
+
+
+/* USAGE 
+import_code("/lib/AES.src")
+Cipher = AES.New(256)
+Cipher.SetDebug(2)
+Key = Cipher.GenerateKey("MyPassword",256)
+IV = Cipher.GenerateIV()
+Cipher.SetKey(Key)
+Encrypted = Cipher.Encrypt("Hello World",IV)
+Decrypted = Cipher.Decrypt(Encrypted)
+Raw = Cipher.HexToRaw(Encrypted)
+Hex = Cipher.RawToHex(Raw)
+print(Encrypted)
+print(Decrypted)
+
+// Individual cipher tests
+Cipher1 = AES.New(128)
+Cipher2 = AES.New(256)
+// Individual cipher debugging 
+Cipher1.SetDebug(2)
+Cipher2.SetDebug(0)
+
+@todo: change games random with our Random lib. 
+
+*/

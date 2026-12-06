@@ -1,0 +1,66 @@
+AptGet_CMD = {
+    "name":"apt-get",
+    "description":"Manages packages using the aptclient.so library. You must be local to the system you want to use this on.",
+    "usage":"apt-get <command> [options]",
+    "short_desc":"Package management using aptclient.so",
+    "alias":"apt",
+    "requirements":{"ClassValue":2,"lib":"aptclient.so"},   
+    "args":[
+        Kwarg.New("addrepo","ip").Alias("ar").Info("Adds a new repository ip to the system's apt sources.").Default(""),
+        Kwarg.New("port","int").Alias("p").Info("Specifies the port for the repository.").Default(1542),
+        Kwarg.New("path","string").Alias("P").Info("Specifies the installation path for the package.").Default("/lib"),
+        Kwarg.New("delrepo","ip").Alias("dr").Info("Removes a repository ip from the system's apt sources.").Default(""),
+        Kwarg.New("update","bool").Alias("u").Info("Updates the package lists for upgrades and new package installations.").Default(false),
+        Kwarg.New("lib","string").Alias("l").Info("Specifies the library/package to operate on (update cmd).").Default(""),
+        Kwarg.New("install","string").Alias("i").Info("Installs the specified package using apt-get.").Default(""),
+        Kwarg.New("upgrade","string|bool").Alias("U").Info("Upgrades specified package to its latest version, or leave blank for all.").Default(""),
+        Kwarg.New("search","string").Alias("S").Info("Searches for the specified package in the apt-get repositories. will show multiple entries if multiple servers have it.").Default(""),
+        Kwarg.New("show","ip|bool").Alias("s").Info("Displays packages in the specified repository.").Default(""),
+    ]
+}
+AptGet_CMD.__run__ = function(system,args)
+    
+    // *TODO: in future after testing load the AptClient into the SYSTEM object. refer to self in the system context.
+    if system.ClassValue < 2 then return Error.New("InvalidSystemObject","The system object provided is not valid for apt-get commands.","AptGet.__run__") 
+
+    apt = system.AptClient
+    if apt == null or apt == false  then return Error.New("LibraryNotLoaded","The apt client is not available in the system.","AptGet.__run__") 
+    if apt isa Error then return apt.trace("AptGet.__run__")
+    apt.__init__(system) 
+    if not apt.loaded then return Error.New("LibraryNotLoaded","The apt.so library is not loaded.","AptGet.__run__")
+    logger.debug("aptClient Loaded from system: "+typeof(apt), "AptGet_CMD")
+    sanity = apt.sanity(system)
+    
+    if sanity isa Error then return sanity.trace("apt_cmd") else logger.debug("apt_get sanity passed", "AptGet_CMD")
+    er = "You should probly select something to run no?"
+    if args.addrepo != "" then
+        logger.debug("executing addrepo "+ args.addrepo + " " + args.port, "AptGet_CMD")
+        er = apt.Add_Repo(args.addrepo,args.port)
+    else if args.delrepo != "" then
+        logger.debug("executing delrepo "+ args.delrepo, "AptGet_CMD")
+        er = apt.Del_Repo(args.delrepo)
+        // Remove repository logic using apt.so goes here
+    else if args["update"] != false then
+        logger.debug("executing update ", "AptGet_CMD")
+        er = apt.Update(system)
+        // Update package lists logic using apt.so goes here
+    else if args.install != "" then
+        logger.debug("executing install "+ args.install + " " + args.path, "AptGet_CMD")
+        er = apt.Install_Lib(system, args.install, args.path)
+        // Install package logic using apt.so goes here    
+    else if args.upgrade != "" then
+        logger.debug("executing upgrade " + args.lib, "AptGet_CMD")
+        er = apt.Upgrade(system,args.lib)
+        // Upgrade packages logic using apt.so goes here
+    else if args.search isa string and args.search != "" then
+        logger.debug("executing search "+ args.search, "AptGet_CMD")
+        er = apt.search(args.search)
+    else if args.show != "" then
+        logger.debug("executing show "+ args.show, "AptGet_CMD")
+       er = apt.Show_Libs(args.show)
+    end if
+    if er isa Error then
+        return er
+    end if
+    return {"data":er, "output":er}
+end function

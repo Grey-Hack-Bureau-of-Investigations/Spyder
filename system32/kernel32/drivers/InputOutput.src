@@ -1,0 +1,111 @@
+// Used for handling system input and output streams from command piped outputs and overides. 
+Sys = {}
+    Sys.stdout = {"buffer":[],"piped":false}
+    Sys.stdout.write = function(x, piped=false)
+        self.piped = piped
+        if self.piped then
+            Sys.stdout.buffer.push(x)
+        end if
+        if not self.piped then return Io.stdout(x) else return x
+    end function
+    Sys.stdout.pipe = false
+    Sys.stdout.read = function(idx=-1)
+        return self.buffer[idx]
+    end function
+    Sys.stdout.clear = function 
+        self.buffer = []
+    end function
+    Sys.stdout.retrive = function
+        return self.buffer
+    end function
+    Sys.stdout.purge = function
+        out = self.buffer
+        self.buffer = []
+        return out
+    end function
+
+    Sys.stderr = {"buffer":[],"piped":false}
+    Sys.stderr.write = function(x)
+        self.buffer.push(x)
+        return logger.error(x)
+    end function
+    Sys.stderr.read = function(idx=-1)
+        return self.buffer[idx]
+    end function
+    Sys.stderr.clear = function 
+        self.buffer = []
+    end function
+    Sys.stderr.retrive = function
+        return self.buffer
+    end function
+    Sys.stderr.purge = function
+        out = self.buffer
+        self.buffer = []
+        return out
+    end function
+
+    Sys.stdin = {"buffer":[],"piped":false}
+    Sys.fetch = function
+        logger.debug("Fetching from Sys.stdout.buffer", "Sys")
+        if self.stdout.buffer == [] then return "<empty>"
+        return self.stdout.buffer[-1]
+    end function
+    Sys.stdin.read = function()
+        inp = poll_input()
+        if inp == "" then inp = null
+        if inp == null then return null
+        self.buffer.push(inp)
+        return inp
+    end function
+    Sys.stdin.retrive = function
+        return self.buffer
+    end function
+    Sys.stdin.purge = function
+        out = self.buffer
+        self.buffer = []
+        return out
+    end function
+
+
+
+// Use for inside of commands 
+Io = {}
+    Io.buffer = []
+    Io.streamer_mode = false 
+    Io.parse_out = function(x)
+        ip = "(?:\d{1,3}\.){3}\d{1,3}"
+        email = "[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}"
+        url = "www\.[a-zA-Z0-9-]+\.(com|org|net|info)"
+        bo = "<mark=#000000 color=#000000>"
+        if x.indexOf(char(10)) != null or x.indexOf(char(13)) != null or x.indexOf(" ") != null then 
+            toRe = find_all(ip,x)
+            toRe = toRe + find_all(email,x)
+            toRe = toRe + find_all(url,x)
+            if len(toRe) > 0 then return replace_all(toRe,x,bo) else return x
+        else 
+            x = x.replace(email,x[0]+bo+x[1:-3]+"</mark>"+x[-3:])
+            x = x.replace(ip,x[0]+bo+x[1:-1]+"</mark>"+x[-1:])
+            return x.replace(url,x[0:4]+bo+x[4:]+"</mark>")
+        end if 
+    end function
+    Io.stdout = function(x)
+        if x == "" or x == null then x = ": "
+        if Io.streamer_mode then x = Io.parse_out(x) 
+        self.buffer.push(x)
+        print x 
+    end function
+    Io.sterr = function(x)
+        if x == "" or x == null then x = "null data"
+        if Io.streamer_mode then x = Io.parse_out(x) 
+        self.buffer.push(x)
+        logger.log(x)
+        print x
+    end function
+    Io.expect = function(var,to)
+        logger.debug("IO.EXPECT: "+var+ " : " + to, "Io")
+        return (typeof(var) == to or var isa to)
+    end function
+    Io.stdbg = function(x)
+        if x == "" or x == null then x = "null data"
+        print x
+    end function

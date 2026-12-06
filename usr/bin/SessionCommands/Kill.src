@@ -1,0 +1,49 @@
+KillCMD = {"name":"killprocess","alias":"kill","category":"system"}
+    KillCMD.args = [
+        Kwarg.New("name","string","n").Info("The name of the process to terminate"),
+        Kwarg.New("force","bool").Alias("f").Info("Force terminate protected ROOT/USER processes").Default(false),
+        Arg.New("pid","int").Alias("p").Info("The PID of the process to terminate"),
+        Kwarg.New("all","bool").Alias("a").Info("Terminate all processes with the specified name, if no name is specified ALL will be targeted.").Default(false)]
+    KillCMD.short_desc = "Terminate a running process."
+    KillCMD.description = "Terminates a running process on the system using its PID or Name."
+    KillCMD.usage = "kill -p <pid> -n <name>"
+    KillCMD.requirements = {"ClassValue":1.5}
+    KillCMD.password = false
+    //@returns string message indicating the result of the kill operation
+    KillCMD.__run__ = function(session,args)
+        pid = args.pid
+        name = args.name
+
+        if pid != "" and pid != null then pid = val(args.pid) else pid = false 
+
+        if pid == 0 and args.name.is_null and not args.all then return Error.New("InputError","You must provide either a PID or process name to terminate.","kill")
+        
+        logger.debug("killing: pid: "+args.pid+" | name: "+args.name, "KillCMD")
+        name = args.name
+        if pid and pid.to_int isa string then 
+            name = pid 
+            pid = ""
+        end if 
+        if not name.is_null and name.to_int isa number then 
+            pid = name.to_int
+            name = ""
+        end if
+        
+        if not name.is_null then 
+            procs = session.Computer.procs
+            found = false
+            for p in procs.ps
+                if p.command == name then 
+                    pid = p.pid.to_int
+                    found = true
+                    break
+                end if 
+            end for
+            if not found then return Error.New("ProcessNotFound","No process found with the name: "+name,"kill")
+        end if
+
+        logger.debug("Terminating PID: "+str(pid), "KillCMD")
+        result = session.Computer.close_program(pid,args.force,args.all)
+        if result isa Error then return result.trace("kill")
+        return {"output": "Successfully terminated PID: "+str(pid),"data": pid}
+    end function

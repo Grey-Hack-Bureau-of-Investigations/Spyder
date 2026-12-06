@@ -1,0 +1,607 @@
+// @ignore-file unresolved-reference
+#include "Metaxploit.src"
+ScanResult = {"classID":"ExploitScan","meta_lib":null,"lib_name":"","version":"","memorys":{},"scanned_from":null,"ip":"","lan":"","port":0,"target_type":"","path":"","method":""}
+UnsecureValue = {"obj":null,"extra":null,"type":"unknown","mem":null,"is_bounce":false,"required":[],"success":false,"perm":"N/A"}
+HackEngine = {}
+    HackEngine.metaxploit = {"lib":false,"path":false,"ip":false,"lan":false,"shell":false}
+    HackEngine.shell = null
+    HackEngine.targets = []
+    HackEngine.CurrentTarget = false
+    HackEngine.system = null
+    HackEngine.setRequirements = {
+        "Checking ?? active user.":"a",
+        "Checking registered users equal to ??":"b",
+        "Using namespace ?? compiled at version ?? ??":"c",
+        "?? port forwarding configured from router to the target computer.":"d",
+        "Checking path ?? exists in the file system.":"e",
+        "?? computers using this router as gateway.":"f"
+    }
+    HackEngine.HackResult = ["SHELL","FILE","PASSWORD","COMPUTER","FIREWALL","OVERRIDE_SETTINGS","TRAFFIC_LIGHT"]
+    HackEngine.number_types = {"kernel_router":"FIREWALL","libsmartappliance":"OVERRIDE_SETTINGS","libtrafficnet":"TRAFFIC_LIGHT"}
+
+    HackEngine._debug = function(message)
+        if globals.hasIndex("logger") then logger.debug(message, "HackEngine")
+    end function
+
+    HackEngine.New = function(shell, metaxploit)
+        h = new HackEngine
+        return h.__init__(shell, metaxploit)
+    end function
+
+    HackEngine.lib = function
+        if not self.metaxploit then return false
+        if self.metaxploit.hasIndex("lib") then return self.metaxploit.lib
+        return false
+    end function
+
+    HackEngine.__init__ = function(system, metaxploit)
+        self.system = system
+        self.metaxploit = metaxploit
+        self.targets = []
+        self.CurrentTarget = false
+        validation = self.sanity
+        if validation isa Error then
+            self._debug("initialization failed (" + validation.type + ")")
+            return validation
+        end if
+        self._debug("initialized")
+        return self
+    end function
+
+    HackEngine.sanity = function
+        if not self.system then return Error.New("InvalidArgument","System instance is required.","HackEngine.sanity") end if
+        if not self.system.Shell then return Error.New("InvalidArgument","Shell instance is required.","HackEngine.sanity") end if
+        if not self.metaxploit then return Error.New("InvalidArgument","Metaxploit instance is required.","HackEngine.sanity") end if
+        if not self.metaxploit isa map then return Error.New("TypeError","Metaxploit instance must be map metadata.","HackEngine.sanity") end if
+        if not self.metaxploit.hasIndex("lib") or self.metaxploit.lib == false then return Error.New("MissingResource","Metaxploit lib is not loaded.","HackEngine.sanity") end if
+        return true
+    end function
+
+    HackEngine._target = function
+        return {"classID":"HackTarget","type":"","ip":null,"lan":null,"port":0,"path":"","shell":null,"meta_lib":null,"session":null,"scan":null,"created":current_date}
+    end function
+
+    HackEngine.LocalTarget = function(path:string, system: System)
+        if self.sanity isa Error then return self.sanity end if
+        if path == null or path == "" then return Error.New("InvalidArgument","Path is required for local target.","HackEngine.LocalTarget")
+        if system == null then system = self.system
+        target = self._target()
+        target.type = "local"
+        target.path = path
+        target.system = system
+        target.ip = system.ip
+        target.lan = system.lan
+        target.is_router = false
+        
+        if target.lan[-3:] == "1.1" or target.lan[-3:]=="0.1" then target.is_router = true
+        target.port = -1
+        self.targets.push(target)
+        self.CurrentTarget = target
+        self._debug("selected local target (" + str(len(self.targets)) + " registered)")
+        return target
+    end function
+
+    HackEngine.RemoteTarget = function(ip,port=0,system)
+        if self.sanity isa Error then return self.sanity end if
+        if ip == null or ip == "" then return Error.New("InvalidArgument","IP is required for remote target.","HackEngine.RemoteTarget") end if
+        if port == null then return Error.New("InvalidArgument","Port is required for remote target.","HackEngine.RemoteTarget") end if
+        if system == null then system = self.system end if
+        target = self._target()
+        target.type = "remote"
+        target.ip = ip
+        router = get_router(ip)
+        if router == null then return Error.New("InvalidRouter","Failed to get the router of the remote targtet","HackEngine.RemoteTarget")
+        target.lan = Router.ResolveRemotePort(router, ip, port)
+        if target.lan isa Error then target.lan = router.local_ip
+        
+        target.is_router = false
+        if target.lan[-3:] == "1.1" or target.lan[-3:]=="0.1" then target.is_router = true 
+        if target.port == 0 then target.is_router = true
+        target.port = val(port)
+        target.system = system
+        self.targets.push(target)
+        self.CurrentTarget = target
+        self._debug("selected remote target (" + str(len(self.targets)) + " registered)")
+        return target
+    end function
+
+    HackEngine.LoadTarget = function(target=false)
+        if self.sanity isa Error then return self.sanity 
+        if not target then target = self.CurrentTarget 
+        if not target then return Error.New("InvalidArgument","No target selected.","HackEngine.LoadTarget") 
+        if target.type == "local" then
+            // add option to pull from the system.metalib if available
+            if self.metaxploit.ip+self.metaxploit.lan != self.system.ip+self.system.lan then return Error.New("InvalidArgument","Metaxploit IP does not match system IP.","HackEngine.LoadTarget") end if
+            
+            if self.system.MetaLibs.hasIndex(target.path) then
+                logger.debug("using local library from system MetaLibs: " + target.path, "HackEngine")
+                lib = self.system.MetaLibs[target.path].lib
+            else 
+                logger.debug("Loading local library from metaxploit.load: " + target.path, "HackEngine")
+                lib = load(self.lib, target.path)   
+            end if 
+            if lib == null then return Error.New("LoadError","Failed to load local library from path: "+target.path,"HackEngine.LoadTarget") 
+            metalib = NewMetaLib(self.metaxploit,lib,target.system,target.path)
+            metalib.method = "loadlib"
+            target.meta_lib = metalib
+            self.CurrentTarget = target
+            return metalib
+        else if target.type == "remote" then
+            session = NetsessionMaster.create_session(self.metaxploit,target,target.system)
+            if session isa Error then return session.trace("HackEngine.LoadTarget")
+            target.session = session
+            if session.dump isa map then metalib = session.dump else metalib = session.get_lib()
+            if metalib isa Error then return metalib.trace("HackEngine.LoadTarget")
+            metalib.method = "netuse"
+            target.meta_lib = metalib
+            self.CurrentTarget = target 
+            return metalib
+        else 
+            return Error.New("InvalidArgument","Unknown target type.","HackEngine.LoadTarget")
+        end if  
+    end function
+
+    HackEngine.DetectExploitReturnType = function(unsecure)
+        if unsecure == null then return "null" end if
+        if unsecure isa Error then return "error" end if
+        if not unsecure isa map then return typeof(unsecure) end if
+        if unsecure.hasIndex("type") and unsecure.type != "" then return str(unsecure.type).lower end if
+        if unsecure.hasIndex("is_bounce") and unsecure.is_bounce then return "bounce" end if
+        if unsecure.hasIndex("perm") and str(unsecure.perm).lower == "root" then return "privilege_escalation" end if
+        if unsecure.hasIndex("required") and len(unsecure.required) > 0 then return "parameterized" end if
+        if unsecure.hasIndex("requirments") and len(unsecure.requirments) > 0 then return "parameterized" end if
+        return "unknown"
+    end function
+
+    HackEngine.PossibleHackReturns = function(lib_name,is_router=false)
+        hackreturns = ["SHELL","FILE","COMPUTER"]
+        if lib_name == null then lib_name = ""
+        if lib_name.indexOf(".so") != null then lib_name = lib_name.replace("\.so","")
+        if self.number_types.hasIndex(lib_name) then hackreturns.push(self.number_types[lib_name]) 
+        if not is_router then hackreturns.push("PASSWORD") else hackreturns.push("BOUNCE")
+
+        return hackreturns
+    end function
+
+    HackEngine.Parse_Requirements = function(parse_return)
+        // loud debug
+        reqs = []
+        if parse_return == null then return reqs 
+        self._debug("Parsing requirements: " + parse_return)
+        if not parse_return.is_match("\\*") then return ["none"] 
+        rows = parse_return.split("\* ")[1:]
+        
+        for req in rows
+            if req == null then continue
+            req = req.replace(char(10),"").trim
+            if req == "" then continue
+            matched = false
+            for pattern in self.setRequirements.indexes
+                if req.lazy_match(pattern,"??") then
+                    reqs.push(self.setRequirements[pattern]+"&"+pattern.lazy_diffrence(req,"??"))
+                    self._debug("matched: "+reqs[-1])
+                    matched = true
+                    break
+                else 
+                    self._debug(pattern +" didn't match "+req)
+                end if
+            end for
+            if not matched then reqs.push(req)
+        end for
+        if len(reqs) == 0 then return ["none"] 
+        return reqs
+    end function
+
+    HackEngine.Parse_Address = function(scan_return)
+        if scan_return isa map then
+            parsed = {}
+            for key in scan_return.indexes
+                parsed[key] = self.NormalizeUnsecure(scan_return[key],null,key)
+            end for
+            return parsed
+        end if
+
+        if scan_return == null then return {} end if
+        if not scan_return isa string then return {"unknown":self.NormalizeUnsecure(scan_return,null,"unknown")} end if
+        segments = split(scan_return, "Unsafe check: ")[1:]
+        mem_scan = {}
+        for segment in segments
+            if segment == null or segment == "" then continue end if
+            labelStart = indexOf(segment, "<b>")
+            labelEnd = indexOf(segment, "</b>")
+            if labelStart == null or labelEnd == null then continue end if
+            unsec = segment[labelStart + 3: labelEnd]
+            uv = new UnsecureValue
+            uv.type = "unknown"
+            uv.required = self.Parse_Requirements(segment)
+            uv.mem = null
+            uv.obj = null
+            uv.success = false
+            mem_scan[unsec] = uv
+        end for
+        return mem_scan
+    end function
+
+    HackEngine.NormalizeUnsecure = function(unsecure, zone, unsecure_key="")
+        output = new UnsecureValue
+        output.mem = zone
+        output.obj = unsecure
+        output.value = unsecure_key
+        if unsecure == null then return output 
+        output.type = self.DetectExploitReturnType(unsecure)
+        if unsecure isa map then
+            if unsecure.hasIndex("is_bounce") then output.is_bounce = unsecure.is_bounce
+            if unsecure.hasIndex("success") then output.success = unsecure.success else output.success = true
+            if unsecure.hasIndex("perm") then output.perm = unsecure.perm
+            if unsecure.hasIndex("required") and unsecure.required isa list then output.required = unsecure.required
+            if unsecure.hasIndex("requirments") and unsecure.requirments isa list then output.required = unsecure.requirments
+        end if
+        return output
+    end function
+
+    HackEngine.ScanAddress = function(metaLib, zone)
+        source = metaLib
+        if metaLib isa map and metaLib.hasIndex("lib") then source = metaLib.lib end if
+        raw = scan_address(self.lib, source, zone)
+        parsed = self.Parse_Address(raw)
+        if not parsed isa map then return Error.New("ScanError","Failed to parse scan_address return for zone: "+str(zone),"HackEngine.ScanAddress") end if
+        for value in parsed.indexes
+            if parsed[value] isa map then
+                parsed[value].mem = zone
+                parsed[value].value = value
+            end if
+        end for
+        return parsed
+    end function
+
+    HackEngine.LoadDatabaseData = function(metaLib)
+        self._debug("Loading database data for target " + metaLib.name +" "+ metaLib.version)
+        db = Kernel.Database
+
+        result = db.has_table(str(metaLib.name), str(metaLib.version))
+
+        if result == false or result isa Error then return false
+        self._debug("Database table exists for target " + metaLib.name +" "+ metaLib.version)
+        
+        data = db.fetch_records(str(metaLib.name), str(metaLib.version))
+        if data isa Error then return data.trace("HackEngine.LoadDatabaseData") 
+
+        self._debug("fetched: "+str(data))
+        mem_scan = {}
+        //[zone,unsec,row.type,row.required,row.perm,row.success,row.is_bounce]
+        for id in data.indexes
+            
+            Unsec = new UnsecureValue
+            entry = data[id]
+
+            self._debug("Processing database entry: "+str(entry))
+            if entry isa map then 
+                if not mem_scan.hasIndex(entry.zone) then mem_scan[entry.zone] = {} 
+                Unsec.mem = entry.zone
+                Unsec.unsec = entry.unsec
+                Unsec.type = entry.type
+                Unsec.required = entry.required
+                Unsec.perm = entry.perm
+                Unsec.success = false
+                Unsec.is_bounce = val(entry.is_bounce)
+                mem_scan[Unsec.mem][Unsec.unsec] = Unsec
+                continue
+            else if entry isa list then
+                if not mem_scan.hasIndex(entry[0]) then mem_scan[entry[0]] = {}
+                Unsec.mem = entry[0]
+                Unsec.unsec = entry[1]
+                Unsec.type = entry[2]
+                Unsec.required = entry[3]
+                Unsec.perm = entry[4]
+                Unsec.success = false
+                Unsec.is_bounce = val(entry[6])
+                mem_scan[Unsec.mem][Unsec.unsec] = Unsec
+                continue
+            end if 
+        end for 
+        return mem_scan
+    end function
+
+    HackEngine.ExtractMemoryAddresses = function(metaLib)
+        source = metaLib
+        if metaLib.hasIndex("lib") then source = metaLib.lib
+        m = Kernel.Libraries.metaxploit.lib
+        //if not m then 
+            //self._debug("Kernel metaxploit library not found, trying self.lib")
+        l = self.lib 
+        //end if
+        s = self.system.Libraries.metaxploit.lib
+        
+
+        logger.debug("Starting memory address extraction for source: " + str(source) + " "+typeof(source), "HackEngine")
+        if not m then return Error.New("MissingResource","KernelLibrary metaxploit not found.","HackEngine.ExtractMemoryAddresses") 
+        memory_zones = scan(m,source)
+        if memory_zones == null then
+            logger.debug("Failed to scan with kernel metaxploit, trying local library. "+memory_zones, "HackEngine")
+            memory_zones = scan(l,source)
+        end if 
+        if memory_zones == null then
+            logger.debug("local library scan failed, trying system metaxploit library.", "HackEngine")
+            memory_zones = scan(s,source)
+        end if 
+        if not memory_zones isa list then return Error.New("ScanError","Failed to scan target memory zones.","HackEngine.ExtractMemoryAddresses")
+        found = {}
+        
+        for zone in memory_zones
+            scanned = self.ScanAddress(source,zone)
+            if scanned isa Error then return scanned.trace("HackEngine.ExtractMemoryAddresses")
+            found[str(zone)] = scanned
+        end for
+        return found
+    end function
+    //@reminder - Rework router scan to properly identify router-related scan results since bounce can come from any router lib. 
+    HackEngine.IsRouterScan = function(scanResult)
+        if scanResult == null then return false end if
+        if scanResult.hasIndex("lib_name") then
+            ln = str(scanResult.lib_name).lower
+            if ln == "kernel_router" or ln == "kernel_router.so" then return true end if
+        end if
+        return false
+    end function
+
+    HackEngine.DefaultOverflowExtra = function(scanResult)
+        if self.IsRouterScan(scanResult) then return scanResult.lan
+        return " "
+    end function
+
+    HackEngine.OverflowPassword = function(scanResult,memory,unsecure,password="A-0")
+        if password == null or password == "" then return Error.New("InvalidArgument","Password argument cannot be empty.","HackEngine.OverflowPassword") end if
+        return self.OverflowCase(scanResult,memory,unsecure,password)
+    end function
+
+    HackEngine.OverflowBounce = function(scanResult,memory,unsecure,local_ip)
+        if local_ip == null or local_ip == "" then return Error.New("InvalidArgument","Local IP is required for bounce overflow.","HackEngine.OverflowBounce") end if
+        if not is_lan_ip(local_ip) then return Error.New("InvalidArgument","Bounce overflow requires a valid LAN IP.","HackEngine.OverflowBounce") end if
+        return self.OverflowCase(scanResult,memory,unsecure,local_ip)
+    end function
+
+    HackEngine.PerformOverflows = function(scanResult=false, extra_override=null)
+        if scanResult == false then
+            if self.CurrentTarget == false then return Error.New("InvalidArgument","No target selected.","HackEngine.PerformOverflows")
+            scanResult = self.CurrentTarget.scan
+        end if
+
+        self._debug(Utilities.pretty_print(scanResult, 2))
+        if scanResult == null then return Error.New("InvalidArgument","No scan result available.","HackEngine.PerformOverflows") 
+        if typeof(scanResult) != "ExploitScan" then return Error.New("InvalidArgument","Invalid scan result format: " + typeof(scanResult),"HackEngine.PerformOverflows") end if
+        if not scanResult.hasIndex("memorys") then return Error.New("InvalidArgument","Invalid scan result format.","HackEngine.PerformOverflows") 
+        self._debug("Performing overflows with scan result")
+        for memory in scanResult.memorys.indexes
+            if memory == "__isa" then continue 
+
+            bucket = scanResult.memorys[memory]
+            self._debug("Processing memory: " + Utilities.pretty_print(bucket, 2))
+            //unsecure = bucket.unsec
+            
+            for unsecure in bucket.indexes
+                if unsecure == "__isa" then continue 
+                extra = extra_override
+                self._debug("Overflow: memory=" + memory + " unsecure=" + unsecure + " extra=" + str(extra))
+                if extra == null then extra = self.DefaultOverflowExtra(scanResult) 
+                verdict = self.OverflowCase(scanResult,memory,unsecure,extra)
+                if verdict isa Error then return verdict.trace("HackEngine.PerformOverflows") end if
+                bucket[unsecure] = verdict
+            end for
+        end for
+        return scanResult
+    end function
+
+    HackEngine.OverflowCase = function(scanResult: ScanResult, memory, unsecure, extra=null)
+        if self.sanity isa Error then return self.sanity end if
+        if scanResult == null then return Error.New("InvalidArgument","Scan result is required.","HackEngine.OverflowCase") end if
+        if not scanResult.hasIndex("meta_lib") then return Error.New("InvalidArgument","Scan result missing meta_lib.","HackEngine.OverflowCase") end if
+        if extra == null then extra = self.DefaultOverflowExtra(scanResult) end if
+
+        source = scanResult.meta_lib
+        if scanResult.meta_lib isa map and scanResult.meta_lib.hasIndex("lib") then source = scanResult.meta_lib.lib end if
+        result = overflow(source,memory,unsecure,extra)
+        self._debug("overflow(" + memory + ", " + unsecure + ", " + str(extra) + ") -> " + typeof(result) + " : " + result)
+        out = new UnsecureValue
+        out.mem = memory
+        out.value = unsecure
+        out.extra = extra
+        out.obj = result
+        out.required = []
+        if scanResult.hasIndex("memorys") and scanResult.memorys.hasIndex(memory) then
+            if scanResult.memorys[memory].hasIndex(unsecure) and scanResult.memorys[memory][unsecure].hasIndex("required") then
+                out.required = scanResult.memorys[memory][unsecure].required
+            end if
+        end if
+
+        if result == null then
+            out.success = false
+            out.type = "unknown"
+            out.perm = "N/A"
+            return out
+        end if
+        self._debug("is_router: "+self.CurrentTarget.is_router + " or "+ self.IsRouterScan(scanResult))
+        if result == 0 then
+            out.success = false
+            if is_lan_ip(extra) or self.IsRouterScan(scanResult) or self.CurrentTarget.is_router then
+                out.type = "BOUNCE" 
+            else 
+                out.type = "PASSWORD"
+            end if
+            out.perm = "?"
+            return out
+        end if
+
+        if result == 1 then // either password or firewall. 
+            out.success = true
+            if self.CurrentTarget.is_router or self.IsRouterScan(scanResult) then
+                out.type = "FIREWALL"
+                out.perm = "ROUTER"
+            else
+                out.type = "PASSWORD"
+                out.perm = "?"
+            end if
+            return out
+        end if
+
+        rtype = typeof(result)
+        out.success = true
+        out.type = rtype.upper
+
+        if rtype == "computer" then
+            if self.CurrentTarget.is_router then 
+                if (result.local_ip != self.CurrentTarget.lan) or (extra == result.local_ip) then
+                    out.type = "BOUNCE" 
+                else
+                    out.type = "COMPUTER"
+                end if 
+            end if
+            self._debug("Creating computer object from overflow")
+            //self.TestDisk(result.File("/"))
+            pc = Computer.New(result)
+            if pc isa Error then 
+                self._debug("Failed to create computer object from overflow: " + pc.msg)
+                out.success = false
+                out.OBJ = false 
+                out.perm= "N/A"
+                return out 
+            end if
+            out.OBJ = pc
+            out.perm = pc.disk.whoami
+        else if rtype == "shell" then 
+            self._debug("Creating shell object from overflow")
+            shell = Shell.New(result) 
+            if shell isa Error then 
+                self._debug("Failed to create shell object from overflow: " + shell.msg)
+                out.success = false
+                out.OBJ = false 
+                out.perm= "N/A"
+                return out 
+            end if
+            out.OBJ = shell 
+            out.perm = shell.Computer.disk.whoami
+        else if rtype == "file" then
+            self._debug("Creating Disk/File object from overflow")
+            disk = Disk.New(result,scanResult.ip,scanResult.lan)
+            if disk isa Error then 
+                self._debug("Failed to create disk object from overflow: "+disk.msg)
+                out.success = false 
+                out.OBJ = false
+                out.perm= "N/A"
+            end if
+            
+            out.disk = disk
+            out.OBJ = disk 
+            out.perm = disk.whoami
+        else
+            out.perm = "N/A"
+        end if
+        return out
+    end function
+
+    HackEngine.ScanTarget = function(target=false)
+        if not target then target = self.CurrentTarget 
+        if not target then return Error.New("InvalidArgument","No target selected.","HackEngine.ScanTarget") 
+        if target.meta_lib == null then
+            loaded = self.LoadTarget(target)
+            if loaded isa Error then return loaded.trace("HackEngine.ScanTarget") 
+        end if
+        result = new ScanResult
+        result.meta_lib = target.meta_lib
+
+        // check database availability
+
+        db = Kernel.Database
+        db_result = db.has_table(target.meta_lib.name, target.meta_lib.version)
+        if db_result isa Error or db_result == false then 
+            self._debug("Failed to access Kernel.Database for target " + target.meta_lib.name + " " + target.meta_lib.version)
+            self._db = false 
+            result.memorys = self.ExtractMemoryAddresses(target.meta_lib)
+            self._debug("finished extracting memory addresses")
+        else
+            self._debug("Accessing Kernel.Database for target " + target.meta_lib.name + " " + target.meta_lib.version)
+            result.memorys = self.LoadDatabaseData(target.meta_lib)
+        end if 
+
+        if result.memorys isa Error or result.memorys == false then return result.memorys.trace("HackEngine.ScanTarget")
+        
+        // 
+        self._debug("memory targets loaded. ")
+        result.scanned_from = current_date
+        result.target_type = target.type
+
+        if target.meta_lib.hasIndex("name") then result.lib_name = target.meta_lib.name 
+        if target.meta_lib.hasIndex("version") then result.version = target.meta_lib.version 
+        if target.meta_lib.hasIndex("ip") then result.ip = target.meta_lib.ip 
+        if target.meta_lib.hasIndex("lan") then result.lan = target.meta_lib.lan 
+        if target.meta_lib.hasIndex("port") then result.port = target.meta_lib.port 
+        if target.meta_lib.hasIndex("path") then result.path = target.meta_lib.path 
+        if target.meta_lib.hasIndex("method") then result.method = target.meta_lib.method 
+        target.scan = result
+        self.CurrentTarget = target
+        self._debug("stored scan result for " + target.type + " target")
+        return result
+    end function
+
+    HackEngine.GetExploitList = function(scanResult=false)
+        if not scanResult then
+            if not self.CurrentTarget then
+                self._debug("report unavailable (no target selected)")
+                return Error.New("InvalidArgument","No target selected.","HackEngine.GetExploitList")
+            end if
+            scanResult = self.CurrentTarget.scan
+        end if
+        if scanResult == null then
+            self._debug("report unavailable (target has no scan result)")
+            return Error.New("InvalidArgument","No scan result available.","HackEngine.GetExploitList")
+        end if
+        if not scanResult isa map then return Error.New("InvalidArgument","Invalid scan result format.","HackEngine.GetExploitList") end if
+        if not scanResult.hasIndex("memorys") or not scanResult.memorys isa map then return Error.New("InvalidArgument","Invalid scan result format.","HackEngine.GetExploitList") end if
+        exploits = []
+
+        db = Kernel.Database
+        if db isa Error then 
+            logger.warn("Failed to access Kernel.Database")
+        else
+            result =db.load_or_create(scanResult.lib_name, scanResult.version,["zone","unsec","type","required","perm","success","is_bounce"]) 
+            if result isa Error or result == false then
+                logger.warn("Failed to load or create database for " + scanResult.lib_name + " " + scanResult.version)
+                db = false
+            end if
+        end if 
+
+
+        for zone in scanResult.memorys.indexes
+            bucket = scanResult.memorys[zone]
+            if not bucket isa map then continue end if
+            for unsec in bucket.indexes
+                row = bucket[unsec]
+                if row isa map then
+                    exploits.push({"zone":zone,"unsec":unsec,"type":row.type,"required":row.required,"perm":row.perm,"success":row.success,"is_bounce":row.is_bounce})
+                    if db then 
+                        d = {"zone":zone,"unsec":unsec,"type":row.type,"required":row.required,"perm":row.perm,"success":row.success,"is_bounce":row.is_bounce}
+                        result = db.add_records(scanResult.lib_name, scanResult.version, d)
+                        if result isa Error then
+                            self._debug("Failed to add record to database: " + result.msg)
+                            db = false
+                        end if
+                    end if 
+                end if
+            end for
+        end for
+        
+        if db then
+            db.save_all
+        end if
+        self._debug("generated report with " + str(len(exploits)) + " rows")
+        return exploits
+    end function
+    HackEngine.DeterminExploitUser = function(self,exploit)
+        if not exploit isa map then return Error.New("InvalidArgument","Invalid exploit format.","HackEngine.DeterminExploitUser") end if
+        
+    end function
+    HackEngine.GetExploitPermisson = function(self,exploit)
+        if not exploit isa map then return Error.New("InvalidArgument","Invalid exploit format.","HackEngine.GetExploitPermisson") end if
+        if not exploit.hasIndex("perm") then return Error.New("InvalidArgument","Exploit has no permission information.","HackEngine.GetExploitPermisson") end if
+        return exploit.perm
+    end function
+    

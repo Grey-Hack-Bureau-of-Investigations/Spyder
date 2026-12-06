@@ -1,0 +1,979 @@
+// NEXUS v0.2.0 
+// Standalone app built to integrate with Duck 
+// While the name is corny i dont care. I asked chatGPT whats a good name for a app thats gonna manage bounce connections for a network 
+// when using stand alone MeshApp.run is the only thing you need to set
+// with CLI integration you need to set MeshApp.Config
+// You dont have to launch it on the router if you are local to the network but it is safer. kinda.
+
+// v0.3.0 plans to add more commands such as ps, rm and mv across all file systems. as well as advanced find and disk checking capabilities.
+// v0.4.0 plans to add more commands such as nuke, chmod, secure, unlock, and other advanced file management capabilities.
+// v0.5.0 plans to add more commands such as extract, cat, touch/mkdir, and file write capabilities.
+// v0.6.0 plans to add text file encryption from our AES lib
+// v0.7.0 plans to add monitoring and analysis capabilities
+// v0.8.0 plans to add user handling and authentication capabilities.
+// v0.9.0 plans to add visual improvements and bug fixes.
+// v1.0.0 plans to have zero launch capabilities so you can port everything and run the TUi independently
+// v1.0.0 will also be the open source of MeshApp independent of Duck/Spider whatever its gonna be called. 
+// example usage root@router:/root# Mesh /lib/init.so 0x2C1AD00B licksourceline
+MeshCMD = {
+    "name": "Mesh",
+    "version": "v0.2.0",
+    "description": "Network Bounce Manager",
+    "short_desc": "Manage network bounce connections",
+    "requires": {"ClassValue":2},
+    "usage": "Mesh <lib> <memory> <unsec>",
+    "args":[
+        Arg.New("lib","path").Info("MetaLib to be used for network bounce management").Required(true),
+        Arg.New("memory","string").Info("Memory address for bounce exploit").Required(true),
+        Arg.New("unsec","string").Info("Unsecured memory address for bounce exploit").Required(true),
+        ]
+
+}
+
+MeshCMD.__run__ = function(system,args)
+    if not system.Libraries.metaxploit then return Error.New("LibraryMissing","Metaxploit library is required", "Mesh")
+    if not system.MetaLibs.hasIndex(args.lib) then return Error.New("LibraryMissing","MetaLib library not found in system try cmd: loadmeta", "Mesh")
+
+    meta = system.MetaLibs[args.lib]
+    if meta != null and not meta isa Error and meta.hasIndex("lib") then meta = meta["lib"]
+    logger.debug("Loaded MetaLib: " + typeof(meta), "Mesh")
+    metax = system.Libraries.metaxploit
+    if metax == null or metax isa Error then return Error.New("LibraryMissing","Metaxploit library failed to load", "Mesh")
+    if not metax.hasIndex("lib") then return Error.New("LibraryMissing","Metaxploit library is missing 'lib' index", "Mesh")
+    metax = metax["lib"]
+
+    mesh = new MeshApp 
+    mesh.Config.metaxploit = metax
+    mesh.Config.metaLib = meta
+    mesh.Config.memory = args.memory
+    mesh.Config.unsec = args.unsec
+    mesh.Config.init = true
+    mesh.log("INFO", "MeshApp initialized with MetaLib and Metaxploit")
+    get_custom_object.NEXUS = mesh
+    rce = system.Shell.rce("get_custom_object.NEXUS.run")
+    if rce isa Error then return rce
+    if get_custom_object.hasIndex("__mesh__") then 
+        mesh = get_custom_object["__mesh__"]
+        logger.debug("Mesh ran successfully", "Mesh")
+    end if
+
+    return {"output": rce, "data": mesh}
+end function
+
+
+MeshApp = {
+    "name": "Mesh",
+    "version": "v0.2.0",
+    "author": "Minus",
+    "Config": {
+        "public_ip":null,
+        "access_point":null,
+        "router":null,
+        "metaxploit_path":"",
+        "metaxploit":null,
+        "metaLibPath":"",
+        "metaLib":null,
+        "debug":false,
+        "memory":"",
+        "unsec":"",
+        "init":false
+    },
+    "FoundDevices": {},
+    "FoundRouters": {},
+    "Connections": {}, 
+    "MasterDisk": {"Files":{},"Indexes":{"Session":{},"Name":{},"Type":{},"Parent":{}},"Stats":{"files":0,"folders":0}},
+    "Seen": {}, "NextID":1, "Running":false, "Logs":[],
+    "DeviceTypes":{
+        "router":"#00D4FF",
+        "switch":"#22D3EE",
+        "server":"#A855F7",
+        "computer":"#FACC15",
+        "camera":"#FFB020",
+        "smartphone":"#448AFF",
+        "appliance":"#94A3B8",
+        "unknown":"#64748B"
+    },
+    "Colors": {
+    "ip":      "#E2E8F0",
+    "id":      "#94A3B8",
+    "tree":    "#64748B",
+    "port":    "#94A3B8",
+    "service": "#B8C5D6",
+    "version": "#A1AFC2",
+    "open":    "#00FF66",
+    "closed":  "#FF334F",
+    "unknown": "#64748B",
+    "primary": "#00D4FF",
+    }
+}
+MeshApp.Logo = "
+<#00D4FF>███╗   ███╗<#00DDF0>███████╗<#00E6D9>███████╗<#00FF66>██╗  ██╗
+<#00D4FF>████╗ ████║<#00DDF0>██╔════╝<#00E6D9>██╔════╝<#00FF66>██║  ██║
+<#00D4FF>██╔████╔██║<#00DDF0>█████╗  <#00E6D9>███████╗<#00FF66>███████║
+<#00D4FF>██║╚██╔╝██║<#00DDF0>██╔══╝  <#00E6D9>╚════██║<#00FF66>██╔══██║
+<#00D4FF>██║ ╚═╝ ██║<#00DDF0>███████╗<#00E6D9>███████║<#00FF66>██║  ██║
+<#00D4FF>╚═╝     ╚═╝<#00DDF0>╚══════╝<#00E6D9>╚══════╝<#00FF66>╚═╝  ╚═╝
+<size=20><#00D4FF>Mapped Exchange & Session Hub
+<size=20><#0066FF>────────────────────────────
+"
+MeshApp.log = function(level,message)
+    colors = {"INFO":"#00D4FF","DEBUG":"#64748B","WARN":"#FFB020","ERROR":"#FF334F","OK":"#00FF66"}
+    level = upper(level)
+    line = "["+level+"] "+str(message)
+    self.Logs.push(line)
+    if len(self.Logs)>500 then self.Logs.remove(0)
+    if level == "DEBUG" and not self.Config.debug then return
+    print("<"+colors[level]+">["+level+"] <#CBD5E1>"+str(message))
+end function
+
+MeshApp.error = function(kind,message)
+    return {"error":true,"type":kind,"message":message,"source":"Mesh"}
+end function
+MeshApp.failed = function(result)
+    if not result isa map then return false
+    return result.hasIndex("error")
+end function
+MeshApp.classify_device = function(device)
+    if device.type == "router" then return "router"
+    if device.type == "switch" then return "switch"
+
+    if device.ports == null then return "unknown"
+
+    appliance = false
+    camera = false
+
+    for p in device.ports
+        service = lower(str(p.service))
+
+        if service.indexOf("cam") != null then
+            camera = true
+        end if
+
+        if p.port == 37777 then
+            camera = true
+        end if
+
+        if p.port == 1883 and p.status == "open" then
+            appliance = true
+        end if
+    end for
+
+    if camera then return "camera"
+    if appliance then return "appliance"
+
+    if len(device.ports) > 0 then return "server"
+
+    return "computer"
+end function
+
+MeshApp.classify_devices = function
+    for id in self.FoundDevices.indexes
+        device = self.FoundDevices[id]
+        device.type = self.classify_device(device)
+
+        self.log("DEBUG",
+            "Classified "+device.lan+" as "+device.type)
+    end for
+    return true
+end function
+
+MeshApp.add_device = function(ip,parent,kind="unknown")
+    if self.Seen.hasIndex(ip) then
+        return self.Seen[ip]
+    end if
+    id = self.NextID
+    self.NextID = id+1
+    self.FoundDevices[id] = {
+        "id":id,
+        "lan":ip,
+        "ip":self.Config.public_ip,
+        "name":"",
+        "type":kind,
+        "parent":parent,
+        "children":[],
+        "ports":[],
+        "reachable":null,
+        "firewall":"unknown",
+        "user":"unknown",
+        "obj":null 
+    }
+    self.Seen[ip] = id
+    if parent != 0 then
+        self.FoundDevices[parent].children.push(id)
+    end if
+    return id
+end function
+MeshApp.read_ports = function(router,ip,is_root=false)
+    ports = []
+    if is_root then
+        raw = router.used_ports
+    else
+        raw = router.device_ports(ip)
+    end if
+    if not raw isa list then return null
+    for p in raw
+        state = "open"
+        if p.is_closed then state = "closed"
+        ports.push({"port":p.port_number,"status":state,"service":str(router.port_info(p)),"lan":p.get_lan_ip})
+    end for
+    return ports
+end function
+
+
+MeshApp.discover = function
+    router = self.Config.router
+    root = self.add_device(router.local_ip,0,"router")
+    self.FoundRouters[root] = router
+    self.FoundDevices[root].ports = self.read_ports(router,router.local_ip,true)
+    ips = router.devices_lan_ip
+    if not ips isa list then return self.error("DiscoveryError","Could not enumerate local devices")
+    while len(ips) > 0
+        ip = ips.pull
+        if ip == router.local_ip then continue
+        r = get_router(ip) 
+        if r != null then
+            if self.discover_router(ip) == true then continue
+        else 
+            r = get_switch(ip)
+            if r != null then 
+                if self.discover_switch(ip) == true then continue
+            end if 
+        end if
+        id = self.add_device(ip,root)
+        self.FoundDevices[id].ports = self.read_ports(router,ip)
+        self.log("DEBUG","Registered node "+id+" "+ip)
+    end while
+    self.classify_devices
+    return true
+end function
+
+MeshApp.discover_router = function(ip)
+    r = get_router(ip)
+    if r == null then return self.error("RouterError","Router not found")
+    return self.register_router(self.add_device(ip,0,"router"),r)
+end function
+
+MeshApp.discover_switch = function(ip)
+    r = get_switch(ip)
+    if r == null then return self.error("SwitchError","Switch not found")
+    return self.register_router(self.add_device(ip,0,"switch"),r)
+end function
+
+
+MeshApp.register_router = function(id,router)
+    if not self.FoundDevices.hasIndex(id) then return self.error("IDError","Unknown device")
+    if router == null then return self.error("RouterError","Missing router")
+    for rid in self.FoundRouters.indexes
+        if self.FoundRouters[rid] == router then return true
+    end for
+    self.FoundRouters[id] = router
+    ips = router.devices_lan_ip
+    if not ips isa list then return self.error("DiscoveryError","Could not enumerate router")
+    for ip in ips
+        if ip == router.local_ip then continue
+        if self.Seen.hasIndex(ip) then continue
+        child = self.add_device(ip,id)
+        self.FoundDevices[child].ports = self.read_ports(router,ip)
+    end for
+    return true
+end function
+MeshApp.parse_ids = function(selection,available)
+    selection = selection.replace(" ","")
+    if selection == "all" then return available
+    result = []
+    seen = {}
+    for part in selection.split(",")
+        bounds = part.split(":")
+        if len(bounds)<1 or len(bounds)>2 then return self.error("ArgumentError","Invalid range: "+part)
+        for b in bounds
+            if len(b)==0 then return self.error("ArgumentError","Empty ID")
+            for c in b
+                if "0123456789".indexOf(c)==null then return self.error("ArgumentError","Invalid ID: "+b)
+            end for
+        end for
+        first = bounds[0].val
+        last = first
+        if len(bounds)==2 then last = bounds[1].val
+        if first<1 or last<first then return self.error("ArgumentError","Invalid range: "+part)
+        matched = false
+        for id in available
+            if id>=first and id<=last then
+                matched = true
+                if not seen.hasIndex(id) then
+                    seen[id]=true
+                    result.push(id)
+                end if
+            end if
+        end for
+        if not matched then return self.error("IDError","No IDs in "+part)
+    end for
+    return result
+end function
+MeshApp.port_lines = function(device,prefix)
+    c = self.Colors
+    if device.ports == null then
+        print("<"+c.tree+">"+prefix+"    <size=80%>└─ Port information unavailable")
+        return
+    end if
+    if len(device.ports) == 0 then
+        //print("<"+c.tree+">"+prefix+"└─ No reported services")
+        return
+    end if
+    i = 0
+    for p in device.ports
+        i = i+1
+        branch = "├─ "
+        if i == len(device.ports) then branch = "└─ "
+        status_color = c.unknown
+        if c.hasIndex(p.status) then
+            status_color = c[p.status]
+        end if
+        line = "<"+c.tree+">"+prefix+"   "+branch+"<size=80%>" 
+        line = line+"<"+c.port+">"+p.port+" "
+        line = line+"<"+c.service+">"+p.service
+        if p.hasIndex("version") then
+            if p.version != null then
+                line = line+" <"+c.version+">"+p.version
+            end if
+        end if
+        line = line+" <"+status_color+">"+upper(p.status)
+        print(line)
+    end for
+end function
+MeshApp.tree_node = function(id,prefix="",last=true,show_ports=false,root=false)
+    d = self.FoundDevices[id]
+    c = self.Colors
+    branch = "├── "
+    tail = "│   "
+    if last then
+        branch = "└── "
+        tail = "    "
+    end if
+    if root then
+        branch = ""
+        tail = ""
+    end if
+    marker = ""
+    if self.Connections.hasIndex(id) then marker = " <#00FF66>[CONNECTED]"
+    
+    type_color = c.unknown
+    if self.DeviceTypes.hasIndex(d.type) then type_color = self.DeviceTypes[d.type]
+
+    line = "<"+c.tree+">"+prefix+branch
+    line = line+"<"+c.id+">["+id+"] "
+    line = line+"<"+c.ip+"><b>"+d.lan+"</b> "
+    line = line+"<"+type_color+">"+d.type
+    line = line+marker
+    print(line)
+    next_prefix = prefix+tail
+    if show_ports then self.port_lines(d,next_prefix)
+    i = 0
+    for child in d.children
+        i = i+1
+        self.tree_node(
+            child,
+            next_prefix,
+            i==len(d.children),
+            show_ports,
+            false
+        )
+    end for
+end function
+MeshApp.network = function(show_ports=false)
+    for id in self.FoundDevices.indexes
+        if self.FoundDevices[id].parent==0 then self.tree_node(id,"",true,show_ports,true)
+    end for
+end function
+MeshApp.summary = function
+    print("<#CBD5E1>Connected Devices: <#00D4FF>"+(len(self.FoundDevices)-len(self.FoundRouters)))
+    print("<#CBD5E1>Connected Routers: <#00D4FF>"+len(self.FoundRouters))
+    print("<#CBD5E1>Registered Sessions: <#00FF66>"+len(self.Connections))
+    print("<#00FF66>Ready to Connect...")
+end function
+
+MeshApp.register_session = function(id,computer)
+    if not self.FoundDevices.hasIndex(id) then return self.error("IDError","Unknown device")
+    if typeof(computer)!="computer" then return self.error("SessionError","Expected computer object")
+    if computer.local_ip != self.FoundDevices[id].lan then return self.error("SessionError","LAN address mismatch")
+    self.Connections[id] = {"obj":computer}
+    self.set_available(id,false)
+    self.FoundDevices[id].name=computer.get_name
+    self.FoundDevices[id]["obj"]=computer
+    e = self.index_session(id)
+    if self.failed(e) then return e
+    root = computer.File("/")
+    dev = self.FoundDevices[id]
+
+    if root.has_permission("w") then dev.user="root"
+
+    users = computer.File("/home")
+    if users != null and not users isa string then
+        for u in users.get_folders
+            if u.has_permission("w") and dev.user !="root" and u.name != "guest" then dev.user = u.owner
+        end for
+    end if
+    self.FoundDevices[id]["user"] = dev.user
+    self.Connections[id]["user"] = dev.user
+
+    return true
+end function
+
+
+
+
+
+
+MeshApp.FileTypes = {"folder":"#FACC15","text":"#CBD5E1","binary":"#A855F7","library":"#00D4FF","code":"#00FF66","image":"#FFB020","pdf":"#FF334F","unknown":"#64748B"}
+MeshApp.Commands = {}
+MeshApp.CommandOrder = []
+
+MeshApp.file_kind = function(f)
+    if f.is_folder then return "folder"
+    parts = lower(f.name).split("\.")
+    ext = ""
+    if len(parts)>1 then ext=parts[-1]
+    if ext=="so" and f.is_binary then return "library"
+    if ext=="src" or ext=="gs" then return "code"
+    if ["png","jpg","jpeg"].indexOf(ext)!=null then return "image"
+    if ext=="pdf" then return "pdf"
+    if f.is_binary then return "binary"
+    if f.is_symlink then return "symlink"
+    return "text"
+end function
+
+MeshApp.index_link = function(index,key,id)
+    if not index.hasIndex(key) then index[key]={}
+    index[key][id]=true
+end function
+
+MeshApp.index_unlink = function(index,key,id)
+    if not index.hasIndex(key) then return
+    if index[key].hasIndex(id) then index[key].remove(id)
+    if len(index[key])==0 then index.remove(key)
+end function
+
+MeshApp.index_remove = function(id)
+    disk=self.MasterDisk
+    if not disk.Files.hasIndex(id) then return false
+    r=disk.Files[id]
+    self.index_unlink(disk.Indexes.Session,r.session_id,id)
+    self.index_unlink(disk.Indexes.Name,lower(r.name),id)
+    self.index_unlink(disk.Indexes.Type,r.type,id)
+    self.index_unlink(disk.Indexes.Parent,str(r.session_id)+":"+r.parent,id)
+    if r.type=="folder" then
+        disk.Stats.folders=disk.Stats.folders-1
+    else
+        disk.Stats.files=disk.Stats.files-1
+    end if
+    disk.Files.remove(id)
+    return true
+end function
+
+MeshApp.index_put = function(session_id, f)
+    path=f.path
+    key=md5(str(session_id)+":"+path)
+    parent="/"
+    if path!="/" then parent=parent_path(path)
+    d=self.FoundDevices[session_id]
+    r = {
+        "id":key,
+        "session_id":session_id,
+        "device_id":session_id,
+        "lan":d.lan,
+        "ip":d.ip,
+        "name":f.name,
+        "path":path,
+        "parent":parent,
+        "type":self.file_kind(f),
+        "owner":f.owner,
+        "group":f.group,
+        "permissions":f.permissions,
+        "mod":["-","r"][f.has_permission("r")] + ["-","w"][f.has_permission("w")] + ["-","x"][f.has_permission("x")],
+        "size":f.size,
+        "available":true
+    }
+    if self.MasterDisk.Files.hasIndex(key) then self.index_remove(key)
+    disk=self.MasterDisk
+    disk.Files[key]=r
+    self.index_link(disk.Indexes.Session,session_id,key)
+    self.index_link(disk.Indexes.Name,lower(r.name),key)
+    self.index_link(disk.Indexes.Type,r.type,key)
+    self.index_link(disk.Indexes.Parent,str(session_id)+":"+parent,key)
+    if r.type=="folder" then
+        disk.Stats.folders=disk.Stats.folders+1
+    else
+        disk.Stats.files=disk.Stats.files+1
+    end if
+    return key
+end function
+
+MeshApp.set_available = function(id,state)
+    idx=self.MasterDisk.Indexes.Session
+    if not idx.hasIndex(id) then return
+    for key in idx[id].indexes
+        self.MasterDisk.Files[key].available=state
+    end for
+end function
+
+MeshApp.get_session = function(id)
+    if not self.Connections.hasIndex(id) then return self.error("SessionError","No registered session: "+id)
+    return self.Connections[id].obj
+end function
+
+
+MeshApp.list_directory = function(id,path,show=true)
+    c=self.get_session(id)
+    if self.failed(c) then return c
+    if path[:1]!="/" then return self.error("PathError","Use an absolute path")
+    f=c.File(path)
+    if f==null then return self.error("PathError","Directory unavailable: "+path)
+    if not f.is_folder then return self.error("PathError","Not a directory: "+path)
+    folders=f.get_folders
+    files=f.get_files
+    if not folders isa list or not files isa list then return self.error("PermissionError","Unable to list: "+path)
+    self.index_put(id,f)
+    result=[]
+    live={}
+    items=folders[:]
+    for item in files
+        items.push(item)
+    end for
+
+    for item in items
+        key=self.index_put(id,item)
+        live[key]=true
+        result.push(key)
+    end for
+    parent_key=str(id)+":"+f.path
+    idx=self.MasterDisk.Indexes.Parent
+    if idx.hasIndex(parent_key) then
+        old=idx[parent_key].indexes
+        for key in old
+            if key==md5(str(id)+":"+f.path) then continue
+            if not live.hasIndex(key) then self.MasterDisk.Files[key].available=false
+        end for
+    end if
+    if show then
+        print("<#00D4FF>["+id+"] "+path)
+        for key in result
+            self.print_file(self.MasterDisk.Files[key])
+        end for
+        print("Entries: "+len(result))
+    end if
+    return result
+end function
+
+MeshApp.print_file = function(r)
+    state=""
+    if not r.available then state=" <#64748B>[STALE]"
+    color=self.FileTypes[r.type]
+    print("<#94A3B8>["+r.session_id+"] <#64748B>"+r.lan+ "<"+color+"> "+ r.path+" <#B8C5D6>"+r.permissions+" " + r.mod +" " + state )
+end function
+
+MeshApp.index_stats = function
+    disk=self.MasterDisk
+    live=0
+    for key in disk.Files.indexes
+        if disk.Files[key].available then live=live+1
+    end for
+    print("<#00D4FF>MASTER FILE INDEX")
+    print("Files: "+disk.Stats.files+" | Folders: "+disk.Stats.folders)
+    print("Available: "+live+" | Stale: "+(len(disk.Files)-live))
+    print("Indexed sessions: "+len(disk.Indexes.Session))
+end function
+
+MeshApp.load_meta=function(config)
+    self.Config = config
+    self.log("Debug", "Initializing Metaxploit library...")
+    if self.Config.init == true then return true
+
+    try = include_lib(self.Config.metaxploit_path)
+    if try==null then 
+        self.Config.metaxploit_path = user_input("Failed to load Metaxploit library from "+self.Config.metaxploit_path+".\nPlease provide path: ")
+        try = include_lib(self.Config.metaxploit_path)
+        if try == null then return self.error("LoadError","Failed to load Metaxploit library")
+    end if 
+    
+    if typeof(try)!="MetaxploitLib" then return self.error("LoadError","Invalid Metaxploit library "+try)
+    self.log("Info", "Loaded Metaxploit library from "+self.Config.metaxploit_path)
+    self.Config.metaxploit=try
+
+    try = load(self.Config.metaxploit,self.Config.metaLibPath)
+
+    if try==null then 
+        self.Config.metaLibPath = user_input("Failed to load MetaLib library.\nPlease provide path: ")
+        try= load(self.Config.metaxploit,self.Config.metaLibPath)
+        if try == null then return self.error("LoadError","Failed to load MetaLib library")
+    end if
+    self.log("Info", "Loaded MetaLib library from "+self.Config.metaLibPath)
+    self.Config.metaLib=try
+    self.Config.init=true
+    self.log("Debug", "Metaxploit initialized successfully")
+    return true 
+end function
+
+MeshApp.index_session = function(id)
+    session=self.get_session(id)
+    if self.failed(session) then return session
+    if typeof(session)!="computer" then return self.error("SessionError","Invalid session object")
+    root = session.File("/")
+    on_disk = [root]
+
+    while len(on_disk) > 0
+        f = on_disk.pull
+        
+        if not typeof(f)=="file" then continue
+
+        if f.is_folder then
+            fs = f.get_folders
+            fr = f.get_files
+            if fs isa list then on_disk = fs + on_disk
+            if fr isa list then on_disk = fr + on_disk
+        end if
+        e = self.index_put(id,f)
+        if self.failed(e) then return e
+    end while
+    return true
+end function
+
+MeshApp.tokenize = function(line)
+    args=[]
+    token=""
+    quote=""
+    started=false
+    dq=char(34)
+    sq=char(39)
+    for ch in line
+        if quote!="" then
+            if ch==quote then
+                quote=""
+            else
+                token=token+ch
+            end if
+        else if ch==dq or ch==sq then
+            quote=ch
+            started=true
+        else if ch==" " or ch==char(9) then
+            if started then args.push(token)
+            token=""
+            started=false
+        else
+            token=token+ch
+            started=true
+        end if
+    end for
+    if quote!="" then return self.error("ArgumentError","Unclosed quote")
+    if started then args.push(token)
+    return args
+end function
+
+MeshApp.add_command = function(name,usage,description,minargs,maxargs,handler)
+    self.Commands[name]={"usage":usage,"description":description,"min":minargs,"max":maxargs,"handler":@handler}
+    self.CommandOrder.push(name)
+end function
+
+MeshApp.dispatch = function(line)
+    args=self.tokenize(line)
+    if self.failed(args) then return args
+    if len(args)==0 then return true
+    cmd=lower(args[0])
+    if not self.Commands.hasIndex(cmd) then return self.error("ArgumentError","Unknown command: "+cmd)
+    entry=self.Commands[cmd]
+    args=args[1:]
+    if len(args)<entry.min or len(args)>entry.max then return self.error("ArgumentError",entry.usage)
+    return entry.handler(self,args)
+end function
+
+MeshApp.cmd_help = function(app,args)
+    if len(args)>0 then
+        if not app.Commands.hasIndex(args[0]) then return app.error("ArgumentError","Unknown command")
+        e=app.Commands[args[0]]
+        print(e.usage+" - "+e.description)
+        return true
+    end if
+    for name in app.CommandOrder
+        e=app.Commands[name]
+        print("<#00D4FF>"+e.usage+" <#CBD5E1>"+e.description)
+    end for
+    return true
+end function
+MeshApp.cmd_network = function(app,args)
+    if len(args)>0 then
+        if args[0]!="-p" and args[0]!="-t" then return app.error("ArgumentError","network [-p|-t]")
+    end if
+    app.network(len(args)>0 and args[-1]=="-p")
+    return true
+end function
+MeshApp.cmd_status = function(app,args)
+    app.summary
+    return true
+end function
+MeshApp.cmd_logs = function(app,args)
+    for line in app.Logs
+        print(line)
+    end for
+    return true
+end function
+MeshApp.cmd_debug = function(app,args)
+    if args[0]!="on" and args[0]!="off" then return app.error("ArgumentError","debug on|off")
+    app.Config.debug=args[0]=="on"
+    return true
+end function
+MeshApp.cmd_connected = function(app,args)
+    out = "ID LAN NAME USER\n"
+    for id in app.Connections.indexes
+        d=app.FoundDevices[id]
+        if not d.hasIndex("user") then d.user="unknown"
+        user = d.user
+        if user == "root" then user = "<#FF0000>("+user
+        if user != "guest" then user = "<#FFFF11>("+user
+        if user == "guest" or user == "unknown" then user = "<#00FFFF>("+user
+        out += "["+id+"] "+d.lan+" "+d.name + " "+user+")\n"
+    end for
+    out = format_columns(out)
+    print(out + "\nSessions: "+len(app.Connections))
+    
+    return true
+end function
+MeshApp.cmd_clog = function(app,args)
+    ids = app.parse_ids(args[0],app.FoundDevices.indexes)
+    if app.failed(ids) then return ids
+    fails = []
+    success = []
+    for id in ids
+        d = app.get_session(id)
+        if app.failed(d) then continue
+        c= d
+
+        var = c.File("/var")
+        varlog = c.File("/var/system.log")
+        if var == null or var isa string then 
+            app.log("Error","Failed to access /var on device "+id)
+            continue
+        else if typeof(var) == "file" then 
+            if varlog == null or varlog isa string then 
+                fails.push("[" + id + "] /var/system.log does not exist")
+                continue
+            end if 
+
+            if var.has_permission("w") then 
+                c.create_folder()
+                r = create_folder(c,"/var","var")
+                if r != true and r != "Error: var file exists" then 
+                    fails.push("[" + id + "] Failed to create /var/var : " + r)
+                    continue
+                end if
+                moveResults = move(varlog,"/var/var","log")
+                if moveResults != 1 then
+                    fails.push("[" + id + "] There was an error while moving log file: " + moveResults)
+                else
+                    tmp = c.File("/var/var")
+                    if tmp == null or tmp isa string then 
+                        fails.push("[" + id + "] Failed to access /var/var after moving log")
+                        continue
+                    else
+                        if not tmp.has_permission("w") then
+                            if tmp.chmod("u+w",true) == 1 then 
+                                tmp.chmod("g+w",true)
+                                tmp.chmod("o+w",true)
+                            end if 
+                        end if 
+                        moveResults = move(tmp,"/var/var","var")
+
+                        if moveResults != 1 then
+                            fails.push("[" + id + "] There was an error while moving tmp file: " + moveResults)
+                            continue
+                        end if
+                    end if
+                    success.push("["+id + "] /var removed successfully")
+                end if
+            else 
+                fails.push("[" + id + "] No write permission for /var")
+            end if
+        else 
+            app.log("Error","Unknown type for /var on device "+id)
+        end if
+    end for
+    if len(fails) > 0 then print("Failed:\n" + join(fails,"\n"))
+    if len(success) > 0 then print("Success:\n" + join(success,"\n"))
+    return true 
+end function 
+MeshApp.cmd_remove = function(app,args)
+    ids=app.parse_ids(args[0],app.Connections.indexes)
+    if app.failed(ids) then return ids
+    for id in ids
+        app.Connections.remove(id)
+        app.FoundDevices[id].obj=null
+        app.set_available(id,false)
+    end for
+    return true
+end function
+MeshApp.one_id = function(arg,available)
+    ids=self.parse_ids(arg,available)
+    if self.failed(ids) then return ids
+    if len(ids)!=1 then return self.error("ArgumentError","Specify exactly one ID")
+    return ids[0]
+end function
+MeshApp.cmd_info = function(app,args)
+    id=app.one_id(args[0],app.FoundDevices.indexes)
+    if app.failed(id) then return id
+    d=app.FoundDevices[id]
+    print("ID: "+id+" LAN: "+d.lan+" Type: "+d.type+" Name: "+d.name)
+    print("Firewall: "+d.firewall+" Reachable: "+str(d.reachable))
+    app.port_lines(d,"")
+    return true
+end function
+MeshApp.cmd_ports = function(app,args)
+    id=app.one_id(args[0],app.FoundDevices.indexes)
+    if app.failed(id) then return id
+    app.port_lines(app.FoundDevices[id],"")
+    return true
+end function
+MeshApp.cmd_type = function(app,args)
+    id=app.one_id(args[0],app.FoundDevices.indexes)
+    if app.failed(id) then return id
+    if not app.DeviceTypes.hasIndex(args[1]) then return app.error("ArgumentError","Unknown type")
+    app.FoundDevices[id].type=args[1]
+    return true
+end function
+MeshApp.cmd_ls = function(app,args)
+    id=app.one_id(args[0],app.Connections.indexes)
+    if app.failed(id) then return id
+    return app.list_directory(id,args[1])
+end function
+MeshApp.cmd_tree = function(app,args)
+    id=app.one_id(args[0],app.FoundDevices.indexes)
+    if app.failed(id) then return id
+    // Render the already inventoried topology, not a recursive remote disk crawl.
+    app.tree_node(id,"",true,true,true)
+    return true
+end function
+MeshApp.cmd_index = function(app,args)
+    if len(args)==0 or args[0]=="stats" then
+        app.index_stats
+        return true
+    end if
+    return app.error("ArgumentError","index [stats]")
+end function
+MeshApp.cmd_find = function(app,args)
+    kind=lower(args[0])
+    fields={"name":"Name","type":"Type","session":"Session"}
+    if not fields.hasIndex(kind) then return app.error("ArgumentError","find name|type|session value")
+    key=lower(args[1])
+    if kind=="session" then
+        key=app.one_id(args[1],app.FoundDevices.indexes)
+        if app.failed(key) then return key
+    end if
+    idx=app.MasterDisk.Indexes[fields[kind]]
+    if not idx.hasIndex(key) then
+        print("No matches")
+        return true
+    end if
+    for file_id in idx[key].indexes
+        app.print_file(app.MasterDisk.Files[file_id])
+    end for
+    return true
+end function
+MeshApp.cmd_local = function(app,args)
+    shell=get_shell
+    c=shell.host_computer
+    if not app.Seen.hasIndex(c.local_ip) then return app.error("SessionError","Local computer not inventoried")
+    return app.register_session(app.Seen[c.local_ip],c)
+end function
+MeshApp.cmd_clear = function(app,args)
+    print(" ",1)
+    return true
+end function
+MeshApp.cmd_exit = function(app,args)
+    app.Running=false
+    get_custom_object.__mesh__ = app
+    return true
+end function
+MeshApp.cmd_bounce = function(app,args)
+    ids = app.parse_ids(args[0],app.FoundDevices.indexes)
+    if app.failed(ids) then return ids
+    if not app.Config.init then app.load_meta
+    if not app.Config.init then return app.error("InitError","Failed to initialize Metaxploit library")
+    metaLib = app.Config.metaLib
+    if app.Config.memory == null then app.Config.memory = user_input("Enter memory address: ")
+    if app.Config.unsec == null then app.Config.unsec = user_input("Enter unsecure value: ")
+    app.log("INFO","Selected "+len(ids)+" devices")
+
+    for id in ids
+        device = app.FoundDevices[id]
+        if app.Connections.hasIndex(id) then
+            app.log("DEBUG","Already connected: "+device.lan)
+            continue
+        end if
+        lan = device.lan 
+        obj = overflow(metaLib, app.Config.memory,app.Config.unsec,lan)
+        if obj isa string then return app.error("OverflowError", obj)
+        if obj == null then app.log("Error", "Failed to create overflow object for device "+id)
+        if typeof(obj) == "computer" then 
+            app.register_session(id, obj)
+            app.log("Info", "Registered session for device "+id + ":"+lan)
+        else 
+            app.log("Error", "Failed to create overflow object for device "+id + ":"+lan)
+        end if
+    end for
+
+
+
+    return true
+end function
+
+MeshApp.register_commands = function
+    self.Commands={}
+    self.CommandOrder=[]
+    self.add_command("help","help [command]","Show command documentation",0,1,@self.cmd_help)
+    self.add_command("network","network [-p|-t]","Show network topology",0,1,@self.cmd_network)
+    self.add_command("ports","ports [id]","List reported services",1,1,@self.cmd_ports)
+    self.add_command("info","info [id]","Device information",1,1,@self.cmd_info)
+    self.add_command("type","type [id] [type]","Set device classification",2,2,@self.cmd_type)
+    self.add_command("connected","connected","List registered sessions",0,0,@self.cmd_connected)
+    self.add_command("local","local","Register local computer",0,0,@self.cmd_local)
+    self.add_command("remove","remove [ids|all]","Remove session references",1,1,@self.cmd_remove)
+    self.add_command("tree","tree [id]","Display inventoried device subtree",1,1,@self.cmd_tree)
+    self.add_command("ls","ls [id] [dir]","List and index a directory",2,2,@self.cmd_ls)
+    self.add_command("index","index [stats]","Show file catalog statistics",0,1,@self.cmd_index)
+    self.add_command("find","find name|type|session [value]","Search catalog metadata",2,2,@self.cmd_find)
+    self.add_command("clog","clog [ids|all]","Clear log for specified devices",1,1,@self.cmd_clog)
+    self.add_command("status","status","Network summary",0,0,@self.cmd_status)
+    self.add_command("debug","debug on|off","Toggle debug output",1,1,@self.cmd_debug)
+    self.add_command("logs","logs","Show log history",0,0,@self.cmd_logs)
+    self.add_command("clear","clear","Clear terminal",0,0,@self.cmd_clear)
+    self.add_command("bounce","bounce [ids|all]","Select network devices",1,1,@self.cmd_bounce)
+    self.add_command("exit","exit","Exit Mesh",0,0,@self.cmd_exit)
+end function
+
+MeshApp.init = function
+    print(self.Logo)
+    self.Config.router=get_router
+    if self.Config.router==null then return self.error("NetworkError","No local router")
+    self.Config.public_ip=self.Config.router.public_ip
+    self.Config.access_point=self.Config.router.local_ip
+    self.log("INFO","Local router: "+self.Config.access_point)
+    result = self.load_meta(self.Config)
+    if self.failed(result) then return result
+    result=self.discover
+    if self.failed(result) then return result
+    self.summary
+    self.register_commands
+   
+    return true
+end function
+
+MeshApp.run = function
+    result=self.init
+    if self.failed(result) then
+        self.log("ERROR",result.message)
+        return result
+    end if
+    self.Running=true
+    while self.Running
+        line=user_input("<#00D4FF>mesh<#00FF66> > <#CBD5E1>")
+        result=self.dispatch(line)
+        if self.failed(result) then self.log("ERROR",result.message)
+    end while
+    return true
+end function

@@ -1,0 +1,224 @@
+// @ignore-file unresolved-reference
+// NetSession Manager
+MetaLib = {}
+    MetaLib.metaxploit = {"lib":false,"path":false,"ip":false,"lan":false,"shell":false}
+    MetaLib.lib = false // The actual library object
+    MetaLib.type = false // The type of the library
+    MetaLib.name = false // The name of the library
+    MetaLib.version = false // The version of the library
+    MetaLib.ip = false // The IP address of the library
+    MetaLib.lan = false // The LAN address of the library
+    MetaLib.port = false // The port of the library if applicable
+    MetaLib.method = false // The method used to obtain the library
+    MetaLib.path = false // The path to the library if applicable (e.g., local file path)
+
+NewMetaLib = function(metaxploit: map,lib: map,source_system: System,path:string): MetaLib
+    metalib = new MetaLib
+    metalib["metaxploit"] = metaxploit
+    metalib["lib"] = lib
+    metalib["ip"] = source_system.ip
+    metalib["lan"] = source_system.lan
+    metalib["method"] = "manual"
+    metalib["name"] = lib_name(lib)
+    metalib["type"] = typeof(lib)
+    metalib["version"] = version(lib)
+    metalib["path"] = path
+    return metalib
+end function
+   
+Net = {}
+Net.metaxploit = {"lib":false,"path":false,"ip":false,"lan":false} // Metadata for the Metaxploit library
+Net.session_source = {"ip":false,"lan":false,"name":null,"user":null} // source of the computer that initiated the connection command
+Net.connection_data = {"ip":false,"lan":false,"port":false} // Data for netsession connection 
+Net.dump = false // Stores the dumped library metadata of the connected session and lib 
+Net.session = {"connection":false,"connection_data":false} // uppon connection the session object will be stored here as self.session.connection the data will be under self.session.connection_data
+Net.metalib = null
+Net.get_connected = function
+    if not self.session.connection then return Error.New("NetError","No active session found.","get_conn")
+    return get_num_conn_gateway(self.session.connection)
+end function
+Net.get_portforwards = function
+    if not self.session.connection then return Error.New("NetError","No active session found.","get_portforwards")    
+    return get_num_portforward(self.session.connection)
+end function
+Net.get_users = function
+    if not self.session.connection then return Error.New("NetError","No active session found.","get_users")    
+    return get_num_users(self.session.connection)
+end function
+Net.active_users = function
+    if not self.session.connection then return Error.New("NetError","No active session found.","active_users")    
+    return is_any_active_user(self.session.connection)
+end function
+Net.root_active = function 
+    if not self.session.connection then return Error.New("NetError","No active session found.","root_active")    
+    return is_root_active_user(self.session.connection)
+end function
+Net.flood = function() 
+    if not self.session.connection then return Error.New("NetError","No active session found.","flood")    
+    return flood_connection(self.session.connection)
+end function
+Net.get_lib = function 
+    if not self.session.connection then return Error.New("NetError","No active session found.","get_lib")    
+    lib = dump_lib(self.session.connection)
+    metalib = new MetaLib
+    if not lib then return Error.New("NetError","Failed to dump library.","get_lib")
+    metalib["lib"] = lib // unify later 
+    metalib["meta_lib"] = lib
+    metalib["ip"] = self.session.connection_data.ip
+    metalib["lan"] = self.session.connection_data.lan
+    metalib["name"] = lib_name(lib)
+    metalib["type"] = typeof(lib)
+    metalib["version"] = version(lib)
+    metalib["method"] = "net_session"
+    self.dump = metalib
+    return metalib
+end function
+Net.show_details = function
+    if not self.session.connection then return Error.New("NetError","No active session found.","show_details")    
+    to_out = ""
+    to_out += "IP: " + self.session.connection_data.ip + "\n"
+    to_out += "LAN: " + self.session.connection_data.lan + "\n"
+    to_out += "Port: " + val(self.session.connection_data.port) + "\n"
+    to_out += "Time: " + self.session.connection_data.time + "\n"
+    to_out += "Library: " + lib_name(self.dump["lib"]) + "v" + version(self.dump["lib"]) + "\n"
+    to_out += "Type: " + typeof(self.dump["lib"]) + "\n"
+    to_out += "Session Trace: "+self.metaxploit.ip+"@"+self.metaxploit.lan+"\n"
+    to_out += "Users: " + self.get_users() + "\n"
+    to_out += "Active Users: " + self.get_active_users() + "\n"
+    to_out += "Root Active: " + self.root_active() + "\n"
+    to_out += "Port Fowards: " + self.get_port_forwards() + "\n"
+    to_out += "Connected: "+ self.get_connected() + "\n"
+    
+    return to_out
+end function
+
+NetsessionMaster = {
+    "metaxploit":false,
+}
+
+NetsessionMaster.session_exists = function(id)
+    return Cloud.NetSessions.hasIndex(id)
+end function
+
+NetsessionMaster.create_session = function(metaxploit: map,target: map, system: Shell)
+    if metaxploit == false then return Error.New("InvalidArgument","Metaxploit instance is required","NetsessionMaster.create_session") end if
+    ip = target.ip 
+    if ip == null or ip == false and target.lan != false or target.lan == null then
+        ip = target.lan
+        target.ip = system.ip
+    end if
+
+    if target.lan == 0 or target.lan == null then 
+        router = get_router(ip)
+        if router == null then return Error.New("InvalidRouter","Failed to get the router of the remote targtet","HackEngine.RemoteTarget")
+        if is_lan_ip(ip) then
+            target.lan = ip
+            target.ip = public_ip(router)
+        end if
+        target.lan = Router.ResolveRemotePort(router, ip, port)
+        logger.debug("Resolved target LAN: "+target.lan, "NetsessionMaster")
+        if target.lan isa Error then target.lan = router.local_ip
+    end if 
+    
+    id = md5(target.ip+target.lan+target.port)
+
+    if NetsessionMaster.session_exists(id) then
+        logger.debug("Session already exists for target: "+target.ip+":"+val(target.port) + " Returning Existing Session", "NetsessionMaster")
+        return Cloud.NetSessions[id]
+    end if
+
+    net_session = new Net 
+    session = net_use(metaxploit.lib, ip, val(target.port))
+    if session == null then
+        return Error.New("NetError","Failed to create network session.","NetsessionMaster.create_session")
+    else if session isa string then 
+        return Error.New("NetError",session,"NetsessionMaster.create_session")
+    end if
+
+
+    
+    logger.warn("net_session established: "+ip+":"+target.port+ " from: "+metaxploit.ip+"@"+metaxploit.lan)
+    NetsessionMaster.log_session(target,metaxploit,system)
+    net_session.metaxploit = metaxploit
+    net_session.session.connection = session
+    net_session.session.connection_data = {
+        "ip": target.ip,
+        "lan": target.lan,
+        "port": val(target.port),
+        "time": current_date
+    }
+    net_session.session_source = {
+        "ip":system.ip,
+        "lan":system.lan,
+        "user": system.user,
+        "name": system.name
+    }
+    logger.debug("Session source: "+system.ip+"@"+system.lan+" user: "+system.user+" name: "+system.name, "NetsessionMaster")
+
+    net_session.get_lib()
+    Cloud.NetSessions[id] = net_session
+    return net_session
+end function
+
+NetsessionMaster.log_session = function(target,metaxploit,system)
+    if not Kernel.Settings.GENERAL.log_netsessions then return false 
+    log_path =Kernel.Settings.PATHS.spider + Kernel.Settings.PATHS.logs[1:]+"/net_session.log"
+    entry = "["+current_date+"] "+target.ip+"@"+target.lan+" PORT: "+val(target.port)+" FROM: "+metaxploit.ip+"@"+metaxploit.lan+" USER: "+system.user+" NAME: "+system.name+"\n"
+    logger.debug("Logging network session to "+log_path, "Netsession")
+    file = Kernel.Disk.grab_file(log_path)
+    if file isa Error then 
+        cipher = Kernel.Cipher512
+        key = cipher.GenerateKey(AES_MASTERKEY,512)
+        cipher.SetKey(key)
+        IV = cipher.GenerateIV()
+        old = cipher.Encrypt(entry, IV)
+        if old isa Error then return false 
+        old = AES.HexToRaw(old)
+        if old isa Error then return false
+        make= Kernel.Computer.touch(parent_path(log_path), "net_session.log",old)
+        if make isa Error then 
+            Kernel.Settings.GENERAL.log_netsessions = false
+            logger.warn("Failed to create log file for network sessions. disabling logging for this instance. "+make.msg)
+            return false
+        end if
+    else 
+        if file.is_binary or file.is_folder then return false 
+        old = file.get_content
+        logger.debug("Retrieved old content from log file", "Netsession")
+
+        if Kernel.Settings.ENCRYPTION.encrypted_logs then 
+            cipher = Kernel.Cipher512
+            key = cipher.GenerateKey(AES_MASTERKEY,512)
+            cipher.SetKey(key)
+            old = AES.RawToHex(old)
+            old = cipher.Decrypt(old)
+            if old isa Error then return false 
+        else
+            old = old
+        end if
+
+        if len(old)>155000 then 
+            idxs = old.split(char(10))
+            if len(idxs) > 500 then
+                old = join(idxs[-500:], char(10))
+            end if
+        end if
+
+        if old == null or old isa Error then return false 
+        text = old + entry
+
+        if Kernel.Settings.ENCRYPTION.encrypted_logs then 
+            cipher = Kernel.Cipher512
+            key = cipher.GenerateKey(AES_MASTERKEY,512)
+            IV = cipher.GenerateIV()
+            cipher.SetKey(key)
+            text = cipher.Encrypt(text, IV)
+            text = AES.HexToRaw(text)
+            if text isa Error then return false 
+        end if
+        err = file.set_content(text)
+        if err isa Error then return false 
+        return true
+    end if
+    return false
+end function

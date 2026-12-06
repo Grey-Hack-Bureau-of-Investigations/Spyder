@@ -1,0 +1,48 @@
+SwapCMD = {
+    "name":"swap",
+    "alias":"sw",
+    "category":"file",
+    "short_desc":"Swap two files.",
+    "usage":"swap <file1> <file2>",
+    "description":"Swaps the location of two files.",
+    "args":[
+        Arg.New("file1","string").Info("The first file to swap.").Required(true),
+        Arg.New("file2","string").Info("The second file to swap.").Required(true)
+    ]
+}
+SwapCMD.__run__ = function(session,args)
+    file1 = args.file1
+    file2 = args.file2
+    if file1 == file2 then return Error.New("InvalidArgument","Cannot swap the same file.","swap")
+    if file1 == "/" or file2 == "/" then return Error.New("InvalidArgument","Cannot swap the root directory.","swap")
+    
+    f1 = session.disk.grab_file(file1)
+    f2 = session.disk.grab_file(file2)
+    if f1 isa Error or f2 isa Error then return Error.New("InvalidArgument","One or both files do not exist.","swap")
+    original_file1_path = str(f1.path)
+    original_file2_path = str(f2.path)
+    file1_path = str(f1.path)
+    file1_name = str(f1.name)
+    file2_path = str(f2.path)
+    file2_name = str(f2.name)
+
+    file1 = f1
+    file2 = f2
+    logger.debug("File1: "+file1_path+" ("+file1_name+")" + " | File2: "+file2_path+" ("+file2_name+")", "SwapCMD")
+    r = file1.rename(file2_name + ".swap")
+    if r isa Error then return r.trace("swap") else file1 = r
+    logger.debug("Renamed " + file1_path + " to " + file1.path, "SwapCMD")
+
+    r = file2.move(parent_path(file1_path), file1_name)
+    if r isa Error then return r.trace("swap")
+    logger.debug("Moved " + file2_path + " to " + file2.path, "SwapCMD")
+    
+    logger.debug("File1: "+file1_path+" ("+file1_name+")" + " | File2: "+file2_path+" ("+file2_name+")", "SwapCMD")
+    file1_path = file1.path 
+    r = file1.move(parent_path(file2_path), file2_name)
+    if r isa Error then return r.trace("swap")
+    logger.debug("Moved " + file1_path + " to " + file1.path, "SwapCMD")
+    if r isa Error then return r.trace("swap")
+    session.disk.update()
+    return {"output":"Files swapped successfully.\n"+original_file1_path + " -> "+file1.path+"\n"+original_file2_path + " -> "+file2.path, "data": {"file1":file1, "file2":file2}}
+end function

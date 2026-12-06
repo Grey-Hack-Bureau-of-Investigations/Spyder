@@ -1,0 +1,62 @@
+// @ignore-file unresolved-reference
+ErrorCodes = [
+    "TypeError",
+    "ValueError",
+    "IndexError",
+    "KeyError",
+    "ParameterError",
+    "UnknownError",
+    "KernelError",
+    "FileError",
+    "NetworkError",
+    "DatabaseError"
+]
+formatted_string = function(msg,fmt)
+    for i in range(0,(len(fmt)-1))
+        if str(fmt[i]) == null or str(fmt[i]) == "" then txt = "null" else txt = str(fmt[i])
+        msg = msg.replace("\{" + str(i) + "\}", "<u>"+txt+"</u>")
+    end for
+    return msg
+end function
+
+Error = {}
+Error.stack = []
+Error.msg = ""
+Error.type = null
+Error.source = null
+Error.classID = "Error"
+Error.trace = function(name)
+    self.stack.insert(0,name)
+    return self
+end function
+    
+Error.callback = function
+    if len(self.stack) == 0 then return self.source
+    l = []
+    for item in self.stack
+        l.insert(0,item)
+    end for
+    l.insert(0,self.source)
+    return l.join(" >> ") 
+end function
+
+Error.New = function(type,msg,source)
+    silent = true
+    error = new Error
+        if type isa number then 
+            silent = true
+            type = ErrorCodes[type]
+        end if
+        error.stack = []
+        error.type = type
+        error.msg = msg
+        error.message = function;return self.msg;end function 
+        error.source = source
+        if not silent then Io.sterr("<#f30000>[!]" + error.type + " " + error.msg + " " + error.source) else logger.log(error.type + " " + error.msg + " " + error.source)
+    return error
+end function
+
+funcRef.is_error = function
+    return self isa Error 
+end function
+

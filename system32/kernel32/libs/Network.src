@@ -1,0 +1,318 @@
+Router = {
+    "classID":"network",
+    "ip": null,
+    "lan": null,
+    "is_local": false, // indicates whether the router object is local to the network or from outside of the network
+    "is_main": false, // indicates whether the router object is the main router of the network or a sub-router/switch
+    "type": "router", // router/switch
+
+}
+Router.mainRouter = null 
+Router.sub_routers = {}
+Router.devices = {}
+Router.main_ports = {}
+Router.Firewall = null
+
+/*
+    Creates a new Router object with the given IP address.
+    It retrieves the modem/network associated with the IP address and initializes the router object.
+    If the modem is not found, it returns "Network not found".
+    If the IP address is a LAN IP, it sets the router's LAN property and marks it as local.
+    Otherwise, it sets the router's IP property and marks it as non-local.
+    The function returns the newly created router object.
+*/
+// only provide with a router if its a local router and the IP is a LAN IP or explicitly marked as local
+
+Router.New = function(router_or_ip: string|map,local=false,ip=null) 
+    router = new Router
+    if router_or_ip isa string then 
+        ip = router_or_ip
+        modem = get_router(ip)
+        if is_lan_ip(ip) or local then 
+            router.is_local = true
+        else
+            router.is_local = false
+        end if
+    else 
+        modem = router_or_ip
+        if ip == null then ip = modem.local_ip
+        if local then 
+            router.is_local = true
+        else
+            router.is_local = false
+        end if
+    end if
+    
+    if modem == null then return Error.New("ConnectionError","Failed to connect to "+ip+" - Router not found","Router.New") 
+    if modem == "get_router: No internet connection" then return Error.New("ConnectionError","Failed to connect to "+ip+" - No internet connection","Router.New")
+    
+    router.modem = modem
+    router.ip = modem.public_ip
+    router.lan = modem.local_ip
+    
+    if router.is_local and get_router(modem.public_ip).local_ip == ip then router.is_main = true else router.is_main = false
+    router.main_ports["0"] = {
+        "lan": router.lan,
+        "port_number": 0,
+        "service": "kernel_router",
+        "version": modem.kernel_version,
+        "status": "open",
+        "port": modem.ping_port(0),
+    }
+    return router
+end function
+
+/* 
+    Returns a list of ports used by the given device.
+    It retrieves the used ports from the device and returns them as a list.
+    If a port is null, it skips that port.
+    The function returns a list of port objects.
+    ex. [port_object1, port_object2, port_object3]
+*/
+Router.used_ports = function(device)
+    ports = device.used_ports
+    return ports
+end function
+
+
+Router.check_is_main = function()
+    if self.modem != null then 
+       if get_router(self.modem.ip).local_ip == self.modem.local_ip then self.is_main = true else self.is_main = false
+    else
+        self.is_main = false
+    end if
+    return self.is_main
+end function
+
+/*
+    Returns a list of port numbers used by the given device.
+    It retrieves the used ports from the device and extracts their port numbers.
+    If a port is null, it skips that port.
+    The function returns a list of port numbers.
+    ex. [22, 80, 443]
+*/
+Router.used_ports_numbers = function(device)
+    ports = device.used_ports
+    port_numbers = []
+    for port in ports
+        if port == null then continue
+        port_numbers.push(port.port_number)
+    end for
+    return port_numbers
+end function
+
+/*
+    Returns port information for a given port and modem.
+    If no modem is provided, it uses the router's default modem. 
+    The function retrieves the port information, splits it into service and version, 
+    and determines the status of the port (open or closed). 
+    It returns a dictionary containing the port number, service, version, status, and the port object itself.
+    ex: {
+        "port_number": 80,
+        "service": "HTTP",
+        "version": "1.1",
+        "status": "open",
+        "port": <port_object>,
+    }
+*/
+// port: number, modem: router or switch
+//@returns <map:string, string|int|Port> Pinfo - A dictionary containing port information.
+Router.port_info = function(port, modem=null)
+    if modem == null then modem = self.modem
+    if typeof(modem) != "router" and typeof(modem) != "switch" then return Error.New("TypeError","Invalid types for modem or port","Router.port_info")
+    info = port_info(modem, port)
+    if typeof(port) != "port" then return Error.New("TypeError","Invalid types for modem or port","Router.port_info")
+    logger.debug("Port info for port " + port.port_number + ": " + info + " - "+ typeof(modem) + " - " + typeof(port), "Router")
+    
+    if info != null then 
+        info = info.split(" ")
+        service = info[0]
+        vers = info[1]
+        status = ["open","closed"][port.is_closed]
+        lan = port.get_lan_ip
+    else
+        service = "unknown"
+        vers = "unknown"
+        status = "closed"
+        lan = port.get_lan_ip
+    end if
+    
+    if port.port_number == 0 then 
+        service = "kernel_router"
+        vers = modem.kernel_version
+        status = "open"
+        lan = modem.local_ip
+    end if
+
+    Pinfo = {
+        "lan": lan,
+        "port_number": port.port_number,
+        "service": service,
+        "version": vers,
+        "status": status,
+        "port": port,
+    }
+    return Pinfo
+end function
+
+
+/*
+    Maps the ports of the given router and stores their information in the main_ports dictionary.
+    It retrieves the ping port and used ports from the router, and for each port, it retrieves its information using the port_info function.
+    The function populates the main_ports dictionary with port number, service, version, and status (open or closed) for each port.
+    It returns the main_ports dictionary containing information about all mapped ports.
+    ex. {
+        "80": {
+            "port_number": 80,
+            "service": "HTTP",
+            "version": "1.1",
+            "status": "open",
+        },
+        "443": {
+            "port_number": 443,
+            "service": "HTTPS",
+            "version": "1.2",
+            "status": "closed",
+        },
+    }
+*/
+Router.map_ports = function(router)
+    ports = router.used_ports
+    for port in ports
+        if port == null then continue
+        self.main_ports[str(port.port_number)] = self.port_info(port, router)
+    end for
+    logger.debug("Mapped ports for router " + self.ip + ": " + self.main_ports.indexes, "Router")
+    return self.main_ports
+end function
+
+
+Router.is_null = function(item)
+    return item == null
+end function
+
+
+Router.deep_scan = function(router,shell=null)
+    
+
+    deep_scan = {}
+    
+    to_scan = router.devices_lan_ip
+    routers = [router]
+    scanned_devices = []
+    while len(routers)>0
+        router= routers.pull() // 192.168.x.x 
+        
+        if deep_scan.hasIndex(router.local_ip) == false then deep_scan[router.local_ip] = []
+
+        for device in router.devices_lan_ip
+            logger.debug("Scanning device: " + device + " on router: " + router.local_ip, "Router")
+
+            if scanned_devices.indexOf(device) != null then continue // self.devices{device} exists
+            type = "computer"
+            // Identify the type of device (computer, switch, router)
+                res = get_switch(device)
+                if res != null then 
+                    type = "switch"
+                else
+                    res = get_router(device)
+                    if res != null then type = "router"
+                end if
+                if res != null then 
+                    routers.push(res)
+                end if 
+            ports = device_ports(router, device) 
+            data ={"used_ports": {}, "lan":device, "type":type,"router":router,"gateway":router.local_ip}
+            self.devices[device] = data 
+            if res == null then
+                deep_scan[data.gateway].push(device)
+            end if
+            logger.debug("DEEPSCAN: Mapping device ports for: " + device, "Router")
+            if ports isa string then 
+                self.devices[device]["used_ports"]["?"] ={
+        "lan": device,
+        "port_number": "?",
+        "service": "*",
+        "version": "*",
+        "status": "blocked",
+        "port": "?",
+    }
+            else if ports isa list then 
+                for port in ports
+                    if port == null then continue
+                    self.devices[device]["used_ports"][port.port_number] = self.port_info(port, router)
+                    if port.port_number == 8080 then self.devices[device]["type"] = "router"
+                end for
+            end if 
+
+            scanned_devices.push(device)
+        end for
+    end while
+    return deep_scan
+end function
+
+Router.connected_devices = function(router) 
+    if router == null then router = self.modem
+    devices= router.devices_lan_ip
+    for ip in devices
+        logger.debug("scanning device: " + ip, "Router")
+        if ip == null then continue
+        ports = device_ports(router,ip)
+        type = "computer"
+        res = get_switch(ip)
+        if res != null then 
+            type = "switch"
+        else
+            res = get_router(ip)
+            if res != null then type = "router"
+        end if
+        
+        self.devices[ip] = {"used_ports": {}, "lan":ip, "type":type,"router":router,"gateway":router.local_ip}
+
+        if ports isa string then 
+            self.devices[ip]["used_ports"]["?"] = {
+        "lan": ip,
+        "port_number": "?",
+        "service": "firewall",
+        "version": "enabled",
+        "status": "blocked",
+        "port": "?",
+    }
+        else if ports isa list then 
+            for port in ports
+                if port == null then continue
+                self.devices[ip]["used_ports"][port.port_number] = self.port_info(port, router)
+                if port.port_number == 8080 then self.devices[ip]["type"] = "router"
+            end for
+        end if 
+    end for
+    return self.devices
+end function
+
+
+//@description Resolves the LAN IP of a remote port on the router. Returns the LAN IP if found, otherwise returns an error.
+Router.ResolveRemotePort = function(router=null, ip=null, port_number)
+    if router == null then router = self.modem 
+    if ip == null or ip == "" then ip = router.public_ip
+    if port_number == null then return Error.New("InvalidArgument","Port number is required.","Router.ResolvePort") 
+    ports = device_ports(router, ip)
+    if ports isa string then return Error.New("ResolveError","No ports found for device.","Router.ResolvePort") 
+    for port in ports
+        if port == null then continue
+        if port.port_number == val(port_number) then return port.get_lan_ip
+    end for
+    return Error.New("ResolveError","Port not found.","Router.ResolvePort")
+end function
+//@description Resolves the local port on the router. Returns the LAN IP if found, otherwise returns an error.
+Router.ResolveLocalPort = function(router=null, ip=null, port_number)
+    if router == null then router = self.modem 
+    if ip == null or ip == "" then ip = router.local_ip
+    if port_number == null then return Error.New("InvalidArgument","Port number is required.","Router.ResolveLocalPort") 
+    ports = device_ports(router, ip)
+    if ports isa string then return Error.New("ResolveError","No ports found for device.","Router.ResolveLocalPort") 
+    for port in ports
+        if port == null then continue
+        if port.port_number == val(port_number) then return port.get_lan_ip
+    end for
+    return Error.New("ResolveError","Port not found.","Router.ResolveLocalPort")
+end function

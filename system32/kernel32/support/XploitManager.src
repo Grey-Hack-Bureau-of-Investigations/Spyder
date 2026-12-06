@@ -1,0 +1,84 @@
+
+// @ignore-file unresolved-reference
+//HackEngine = {}
+//HackEngine.metaxploit = {"lib":false,"path":false,"ip":false,"lan":false,"shell":false} // Metadata for the Metaxploit library
+//HackEngine.lib = function
+//    return self.metaxploit.lib
+//end function
+//HackEngine.targets = []
+//HackEngine.CurrentTarget = false
+//HackEngine.__init__ = function(shell, metaxploit)
+//    self.shell = shell
+//    self.metaxploit = metaxploit
+//    if not typeof(self.lib) == "" then return Error.New("MissingResource","Invalid library type.","HackEngine.__init__")
+//    self.CurrentTarget = new ScanResult
+//end function
+//
+//
+///*
+//metax = include_lib("/lib/metaxploit.so")
+//for file in get_files(libFolder)
+//   metaLib = load(metax, file.path)
+//   print("Library: " + lib_name(metaLib) + " - " + version(metaLib))
+//end for
+//*/
+//
+//// Defines a local target for the HackEngine such as a local lib
+//// Note: the local lib has to be on the same instance as the metaxploit instance
+//// We can do this automatically upon new_system creation however remote_code must be executed. 
+//// Therefor the custom_shell of the target must have read access to the local library files in the /lib directory.
+//
+//HackEngine.LocalTarget = function(path:string, shell: Shell): map
+//    self.CurrentTarget.ip = shell.ip
+//    self.CurrentTarget.lan = shell.lan
+//    self.CurrentTarget.port = -1
+//    self.CurrentTarget.shell = shell
+//    self.CurrentTarget.type = "local"
+//    self.CurrentTarget.scans = []
+//    self.CurrentTarget.path = path
+//    self.CurrentTarget.shell = shell
+//    return self.CurrentTarget
+//end function
+//
+//
+//
+//// remote target uses dump_lib (net.get_lib)
+//HackEngine.RemoteTarget = function(ip,port,shell)
+//    self.CurrentTarget.ip = ip
+//    self.CurrentTarget.lan = shell.lan
+//    self.CurrentTarget.port = port
+//    self.CurrentTarget.shell = shell
+//    self.CurrentTarget.type = "remote"
+//    self.CurrentTarget.scans = []
+//    return self.CurrentTarget
+//end function
+//
+//
+//HackEngine.ScanMetaLib = function(metaLib)
+//    //extract 
+//    //scan 
+//    //determine 
+//    //store
+//end function
+//
+//HackEngine.ExtractMemoryAddresses = function(metaLib)
+//    if self.sanity() isa Error then return self.sanity() end if
+//    memory_zones = scan(self.lib,metaLib)
+//    if not memory_zones isa list then return Error.New("ScanError","Failed to scan target memory zones.","HackEngine.ExtractMemoryAddresses") end if
+//    for zone in memory_zones
+//        mz = self.ScanAddress(metaLib,zone)
+//        if mz isa Error then return mz.trace("HackEngine.ExtractMemoryAddresses") end if
+//        self.CurrentTarget.memorys[zone] = mz
+//    end for
+//    return self.CurrentTarget.memorys
+//end function
+//
+//HackEngine.ScanAddress = function(metaLib, zone)
+//    unsecure = scan_address(self.lib, metaLib, zone)
+//    if not unsecure isa map then return Error.New("ScanError","Failed to scan address.","HackEngine.ScanAddress") end if
+//    return unsecure
+//end function
+//
+//HackEngine.sanity = function
+//    return true 
+//end function

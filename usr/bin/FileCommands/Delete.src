@@ -1,0 +1,33 @@
+RemoveCMD = {"name":"remove","alias":"rm","category":"file"}
+    RemoveCMD.args = [
+        Arg.New("target","path").Alias("t").Info("The target file or directory to remove").Required,
+        Kwarg.New("hard","bool").Alias("h").Info("Hard deletes files leaving a file deleted log with ip. (not recommended)").Default(false),
+        Kwarg.New("logs","bool").Alias("l").Info("Attempt to remove /var/system.logs, use -h to hard delete in case of failure").Default(false),
+        Kwarg.New("recursive","bool").Alias("r").Info("Toggles Removal of Directories").Default(false),
+    ]
+
+    RemoveCMD.short_desc = "Remove a file or directory."
+    RemoveCMD.description = "Removes a specified file or directory from the system. Using -a will remove all files in a directory when the target is a folder. Computer Object is required for silent removal. kind of..."
+    RemoveCMD.usage = "rm -t <target>"
+    RemoveCMD.requirements = {"file":"object","computer":"object"}
+    RemoveCMD.password = false
+    //@returns string list of files in the specified directory
+    RemoveCMD.__run__ = function(session, args)
+        target_path = args.target
+
+        target_file = session.disk.grab_file(target_path)
+        if target_file isa Error then return target_file.trace("CMD:RM")
+        if not target_file isa File then return Error.New(1,"Ubable to locate specified target path","CMD:RM")
+        if target_file.is_folder and not args.recursive then 
+            return Error.New("InputError","To remove a folder and all its contents, use the -r flag.","rm")
+        end if
+        if args.hard then 
+            result = target_file.delete(args.recursive)
+        else 
+            if session.Computer == (null or 0) then return Error.New("ComputerError","Computer object required for silent removal. Use -h to hard delete.","CMD:RM")
+            result = session.Computer.silent_remove(target_file)
+        end if 
+        if result isa Error then return result.trace("CMD:RM")
+        session.disk.update()
+        return {"output":"Successfully removed "+target_file.name+" from the system.","data":target_file.path}
+    end function

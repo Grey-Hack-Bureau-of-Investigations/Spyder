@@ -1,0 +1,467 @@
+/*
+    Update DATABASE for Columns and rows so that we have the following structure:
+        - DATABSE NAME - refers to the folder the files will be in
+        - TABLENAME - will be pulled from the files in the folder once they are all parsed, 
+        - COLUMNNAMES - The Record under what the data will be assigned to when storing or reading it. for example,
+            an entry after loading in the database the entries will be by row numbers 
+*/
+
+
+Database = {}
+Database.Data = {}
+Database.source = "/sys/spider/db"
+
+Database.new_table = char(28)
+Database.new_group = char(29)
+Database.new_record = char(30)
+Database.new_unit = char(31)
+
+Database.start_list = char(2)
+Database.stop_list = char(3)
+Database.int_code = char(18)
+Database.string_code = char(19)
+Database.escape_code = char(27)
+
+Database.control_codes = [
+    Database.start_list,
+    Database.stop_list,
+    Database.int_code,
+    Database.string_code
+]
+
+
+Database._init = false 
+Database.shell =null
+Database.computer = null
+
+Database.init =function(shell=null)
+    if self._init then return self
+    if shell == null then shell = Shell.New(get_shell)
+    if shell isa Shell then 
+        self.shell = shell
+    else 
+        self.shell = Shell.New(get_shell)
+    end if
+    if self.shell isa Error then return self.shell.trace("DatabaseInit")
+    self.computer = self.shell.Computer
+    if self.computer isa Error then return self.computer.trace("DatabaseInit")
+
+    if not self.computer.obj.File(self.source) then 
+        
+        r = self.computer.create_folder(parent_path(self.source),child_name(self.source))
+        if r isa Error then return r.trace("DatabaseInit")
+        
+    end if 
+    source = self.computer.obj.File(self.source)
+    if source == null or not source.is_folder then return Error.New("InvalidPath","Database source must be a folder: " + self.source,"DatabaseInit")
+    self.Data = {}
+    self._init = true
+    logger.info("Database initialized successfully at: " + self.source)
+    return self
+end function 
+
+//returns map from text
+Database.create_database=function(Name)
+    logger.debug("Creating/Loading database: " + Name, "Database")
+    if self.has_database(Name) then return Error.New("DatabaseExists","Database already exists: " + Name,"Database.Create")
+    if self.computer.obj.File(self.source + "/" + Name) == null then
+        folder = self.computer.create_folder(self.source,Name)
+        if folder isa Error then return folder.trace("Database.Create")
+    end if
+    self.Data[Name] = {}
+    return Success.New("Database created successfully: " + Name)
+end function
+Database.create_table = function(DatabaseName, TableName, Records=[])
+    logger.debug("Creating/Loading table: " + TableName + " in database: " + DatabaseName, "Database")
+    if not self.has_database(DatabaseName) then return Error.New("DatabaseNotFound","Database not found: " + DatabaseName,"Database.CreateTable")
+    if self.has_table(DatabaseName, TableName) then return Error.New("TableExists","Table already exists: " + TableName,"Database.CreateTable")
+    self.Data[DatabaseName][TableName] = {}
+    return Success.New("Table created successfully: " + TableName)
+end function
+
+// DatabaseName:STR, TableName:STR, Record:list
+Database.add_records = function(DatabaseName, TableName, Record)
+    logger.debug("Adding "+Record +" to table: " + TableName + " in database: " + DatabaseName, "Database")
+    if not self.has_database(DatabaseName) then return Error.New("DatabaseNotFound","Database not found: " + DatabaseName,"Database.AppendTable")
+    if not self.has_table(DatabaseName, TableName) then return Error.New("TableNotFound","Table not found: " + TableName,"Database.AppendTable")
+    if len(Record)>1 then 
+        id = md5(str(Record[0]) + str(Record[1]))
+    else 
+        id = md5(str(Record.join("")))
+    end if
+    if self.has_record(DatabaseName, TableName, id) then return true  
+    self.Data[DatabaseName][TableName][id] = Record
+    return Success.New("Record added successfully to table: " + TableName)
+end function
+Database.fetch_record = function(DatabaseName, TableName, id)
+    logger.debug("Fetching record with id: " + id + " from table: " + TableName + " in database: " + DatabaseName, "Database")
+    if not self.has_database(DatabaseName) then return Error.New("DatabaseNotFound","Database not found: " + DatabaseName,"Database.FetchRecord")
+    if not self.has_table(DatabaseName, TableName) then return Error.New("TableNotFound","Table not found: " + TableName,"Database.FetchRecord")
+    if not self.has_record(DatabaseName, TableName, id) then return Error.New("RecordNotFound","Record not found: " + id,"Database.FetchRecord")
+    return self.Data[DatabaseName][TableName][id]
+end function
+Database.fetch_records = function(DatabaseName, TableName)
+    logger.debug("fetching records from table: " + TableName + " in database: " + DatabaseName, "Database")
+    if not self.has_database(DatabaseName) then return Error.New("DatabaseNotFound","Database not found: " + DatabaseName,"Database.FetchRecords")
+    if not self.has_table(DatabaseName, TableName) then return Error.New("TableNotFound","Table not found: " + TableName,"Database.FetchRecords")
+    return self.Data[DatabaseName][TableName]
+end function
+
+// if record is present will return true, else false
+
+Database.has_database = function(DatabaseName)
+    return self.Data.hasIndex(DatabaseName)
+end function
+Database.has_table = function(DatabaseName, TableName)
+    if not self.Data.hasIndex(DatabaseName) then return false
+    return self.Data[DatabaseName].hasIndex(TableName)
+end function
+Database.has_record = function(DatabaseName, TableName, id)
+    if not self.Data.hasIndex(DatabaseName) then return Error.New("DatabaseNotFound","Database not found: " + DatabaseName,"Database.HasRecord")
+    if not self.Data[DatabaseName].hasIndex(TableName) then return Error.New("TableNotFound","Table not found: " + TableName,"Database.HasRecord")
+    return self.Data[DatabaseName][TableName].hasIndex(id) 
+end function
+/*
+Data: 
+    :libssh:table
+        1.0.0:group
+            [
+                [data:,data,data,data]
+                [data,data,data,data],
+                [data,data,data,data],
+                [data,data,data,data],
+                [data,data,data,data],
+                [data,data,data,data],
+                [data,data,data,data],
+            ]record,
+        1.0.1:
+            [
+                [data,data,data,data],
+                [data,data,data,data],
+                [data,data,data,data],
+                [data,data,data,data],
+                [data,data,data,data],
+                [data,data,data,data],
+                [data,data,data,data],
+            ]
+*/
+Database.save_all = function
+    for Db in self.Data.indexes 
+        result = self.save_database(Db)
+        if result isa Error then return result.trace("Database.save_all")
+    end for
+end function
+Database.save_database = function(db_name)
+    if not self.Data.hasIndex(db_name) then return Error.New("DatabaseNotFound","Database not found: "+db_name,"DatabaseSave")
+    folder = self.computer.obj.File(self.source + "/" + db_name)
+    if folder == null then 
+        created = self.computer.create_folder(self.source,db_name)
+        if created isa Error then return created.trace("DatabaseSave")
+    end if 
+    file_text = ""
+    for table in self.Data[db_name].indexes
+        file_text = file_text + self.new_table+table+self.new_group
+
+        for record in self.Data[db_name][table].indexes
+            data = self.Data[db_name][table][record]
+
+            if data == null then continue
+
+            if not data isa list then
+                return Error.New(
+                    "InvalidRecord",
+                    "Database record must be a list",
+                    "DatabaseSave"
+                )
+            end if
+
+            encoded = self.encode_value(data)
+            if encoded isa Error then return encoded
+
+            file_text = file_text + self.new_record + encoded
+        end for
+
+        //record will be an md5id
+        //for record in self.Data[db_name][table].indexes 
+        //    if self.Data[db_name][table][record] == null then continue
+        //    if self.Data[db_name][table][record] == "" then continue
+        //    if self.Data[db_name][table][record] == [] then continue
+        //    data = self.Data[db_name][table][record]
+
+        //    if data isa list then
+        //        out = ""
+        //        for unit in data 
+        //            if len(unit) == 0 then 
+        //                out = out + self.new_unit + null 
+        //            end if 
+        //            if unit isa number then 
+        //                out = out + self.new_unit+ self.int_code + str(unit)
+        //            end if
+        //            if unit isa string then
+        //                out = out + self.new_unit+ self.string_code + unit 
+        //            end if
+        //            if unit isa list then 
+        //                out = out+self.new_unit + self.start_list + unit.join(self.new_unit)+self.end_list
+        //            end if 
+        //        end for 
+        //        data = out 
+        //    else 
+        //        data = str(data)
+        //    end if 
+        //    file_text = file_text + self.new_record + data
+        //end for 
+    end for
+
+    file_idx = 0 
+
+    while len(file_text) > 0
+        chunk = file_text[:150000]
+        file_text = file_text[150000:]
+        write_file = [self.source,db_name,str(file_idx)+".db"].join("/")
+        if self.computer.obj.File(write_file) == null then
+            file_obj = self.computer.touch(self.source+"/"+db_name,str(file_idx)+".db")
+        else
+            file_obj = self.computer.File(write_file)
+        end if
+        if file_obj isa Error then return file_obj.trace("DatabaseSave")
+        written = file_obj.set_content(chunk)
+        if written isa Error then return written.trace("DatabaseSave")
+        file_idx = file_idx + 1
+    end while
+
+    stale_path = [self.source,db_name,str(file_idx)+".db"].join("/")
+    if self.computer.obj.File(stale_path) != null then
+        stale_file = self.computer.File(stale_path)
+        if stale_file isa Error then return stale_file.trace("DatabaseSave")
+        written = stale_file.set_content("")
+        if written isa Error then return written.trace("DatabaseSave")
+    end if
+    return Success.New("Database saved successfully: "+db_name)
+end function
+Database.load_database = function(db_name)
+    if not self.Data.hasIndex(db_name) then
+        if not self._init then
+            result = self.init()
+            if result isa Error then return result
+        end if
+        folder = self.computer.obj.File(self.source + "/" + db_name)
+        if folder == null then
+            result = self.create_database(db_name)
+        else
+            result = self.read_database(db_name, folder)
+        end if
+        if result isa Error then return result
+    end if
+    return true 
+end function
+Database.load_table = function(db_name, table, Record=null)
+    result = self.load_database(db_name)
+    if result isa Error then return result
+    if not self.has_table(db_name,table) then
+        result = self.create_table(db_name,table,Record)
+        if result isa Error then return result
+    end if
+    return true 
+end function
+
+// Open a database or a table and return its live map.
+// Table name refers to the specific table within the database that should be loaded or created.
+// Columns refer to the specific columns within the table that should be loaded or created.
+//example usage:
+// Database.load_or_create("Credentials", "emails", ["emailaddress", "emailpassword"])
+// format is incorrect: should be: 
+// CREDENTIAL, 
+Database.load_or_create = function(db_name, table=null, columns=null)
+    if table == null then
+        result = self.load_database(db_name)
+        if result isa Error then return result
+        return self.Data[db_name]
+    end if
+    result = self.load_table(db_name, table, columns)
+    if result isa Error then return result
+    return self.Data[db_name][table]
+end function
+
+Database.read_database = function(db_name, folder)
+    if not folder.is_folder then return Error.New("InvalidPath","Database path must be a folder: " + db_name,"DatabaseLoad")
+    db_text = ""
+    file_idx = 0
+    while true
+        path = [self.source,db_name,str(file_idx)+".db"].join("/")
+        file = self.computer.obj.File(path)
+        if file == null then break
+        chunk = file.get_content
+        if not chunk isa string then return Error.New("ReadError","Failed to read database chunk: " + path,"DatabaseLoad")
+        if chunk == "" then break
+        db_text = db_text + chunk
+        file_idx = file_idx + 1
+    end while
+    parsed = self.parse_content(db_text)
+    if parsed isa Error then return parsed.trace("DatabaseLoad")
+    self.Data[db_name] = parsed
+    return parsed
+end function
+
+Database.load_databases = function
+    if not self._init then
+        result = self.init()
+        if result isa Error then return result.trace("DatabaseLoad")
+    end if
+    if not self.computer then return Error.New("NoComputer","Database object missing computer reference","DatabaseLoad")
+    source = self.computer.obj.File(self.source)
+    if source == null or not source.is_folder then return Error.New("InvalidPath","Database source must be a folder: " + self.source,"DatabaseLoad")
+
+    databases = source.get_folders // We only want folders, not files
+    for db_folder in databases
+        logger.warn("Loading database: " + db_folder.name)
+        result = self.read_database(db_folder.name, db_folder)
+        if result isa Error then return result
+    end for
+    return Success.New("Databases loaded successfully: " + len(self.Data.indexes))
+end function    
+
+Database.parse_content = function(text)
+    db = {}
+    Tables = text.split(self.new_table)
+
+    for Groups in Tables[1:]
+        Group = Groups.split(self.new_group)
+
+        if len(Group) != 2 then
+            return Error.New("InvalidFormat",
+                "Invalid database table data",
+                "Database.parse_content")
+        end if
+
+        key = Group[0]
+        records = Group[1].split(self.new_record)
+
+        db[key] = {}
+
+        for record in records
+            if record == "" then continue
+
+            parts = record.split(self.new_unit)
+            cursor = {"i": 0}
+
+            data = self.decode_value(parts, cursor)
+            if data isa Error then return data
+
+            if not data isa list then
+                return Error.New("InvalidFormat",
+                    "Record must be a list",
+                    "Database.parse_content")
+            end if
+
+            if len(data) < 2 then
+                return Error.New("InvalidFormat",
+                    "Record must have at least 2 fields",
+                    "Database.parse_content")
+            end if
+
+            id = md5(str(data[0]) + str(data[1]))
+            db[key][id] = data
+        end for
+    end for
+
+    return db
+end function
+
+
+
+Database.escape_text = function(value)
+    e = self.escape_code
+    value = value.replace(e, e + "E")
+    value = value.replace(self.new_table, e + "T")
+    value = value.replace(self.new_group, e + "G")
+    value = value.replace(self.new_record, e + "R")
+    value = value.replace(self.new_unit, e + "U")
+    return value
+end function
+
+Database.unescape_text = function(value)
+    e = self.escape_code
+    value = value.replace(e + "T", self.new_table)
+    value = value.replace(e + "G", self.new_group)
+    value = value.replace(e + "R", self.new_record)
+    value = value.replace(e + "U", self.new_unit)
+    value = value.replace(e + "E", e)
+    return value
+end function
+
+
+Database.encode_value = function(value)
+    if value isa list then
+        out = self.start_list + self.new_unit
+        for item in value
+            out = out + self.encode_value(item)
+        end for
+        return out + self.stop_list + self.new_unit
+    end if
+
+    if value isa number then
+        return self.int_code + str(value) + self.new_unit
+    end if
+
+    if value isa string then
+        return self.string_code + self.escape_text(value) + self.new_unit
+    end if
+
+    return Error.New(
+        "InvalidType",
+        "Unsupported database value type",
+        "Database.encode_value"
+    )
+end function
+
+Database.decode_value = function(parts, cursor)
+    if cursor.i >= len(parts) then
+        return Error.New("InvalidFormat",
+            "Unexpected end of encoded data",
+            "Database.decode_value")
+    end if
+
+    token = parts[cursor.i]
+    cursor.i = cursor.i + 1
+
+    if token == self.start_list then
+        result = []
+
+        while cursor.i < len(parts)
+            if parts[cursor.i] == self.stop_list then
+                cursor.i = cursor.i + 1
+                return result
+            end if
+
+            item = self.decode_value(parts, cursor)
+            if item isa Error then return item
+            result.push(item)
+        end while
+
+        return Error.New("InvalidFormat",
+            "Unclosed list",
+            "Database.decode_value")
+    end if
+
+    if len(token) == 0 then
+        return Error.New("InvalidFormat",
+            "Empty encoded token",
+            "Database.decode_value")
+    end if
+
+    code = token[:1]
+    value = token[1:]
+
+    if code == self.string_code then
+        return self.unescape_text(value)
+    end if
+
+    if code == self.int_code then
+        return value.val
+    end if
+
+    return Error.New("InvalidFormat",
+        "Unknown value type marker",
+        "Database.decode_value")
+end function
+

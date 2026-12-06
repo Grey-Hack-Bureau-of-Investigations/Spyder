@@ -1,0 +1,93 @@
+ListFilesCMD = {
+    "name":"listfiles",
+    "alias":"ls",
+    "description":"List files in the current or specified directory.",
+    "usage":"ls <?path>",
+    "requirements":{"object":"file"},
+    "short_desc":"List files in a directory.",
+    "class":"File",
+    "args":[
+        Arg.New("path","path","p").Description("The path of the directory to list files from. If not provided, lists files in the current directory.").Default(""),
+        Kwarg.New("recursive","bool","r").Description("List files in the specified directory and all subdirectories."),
+        Kwarg.New("short","bool","s").Description("Show only file names, user permissions, and file type."),
+        Kwarg.New("long","bool","l").Description("Show detailed information for each file, including size, permissions, and modification date.")
+    ]   
+}
+ListFilesCMD.__run__ = function(session,args)
+    path = args.path
+    logger.debug("Received path argument: '" + path + "'", "ListFilesCMD")
+    
+    if not path then path = session.dir 
+    
+    if path[0:2] == "./" then path = session.dir + path[1:]
+    if path[0:3] == "../" then path = parent_path(session.dir) + path[2:]
+    if path[0] == "~" then path = session.home_dir + path[1:]
+    if path[0] != "/" then path = session.dir + "/" + path
+    if path[0:2] == "//" then path = path[1:]
+    logger.debug("normalized path: " + path, "ListFilesCMD")
+
+    dir = session.disk.grab_folder(path)
+
+    if dir isa Error then return Error.New("IndexError"," No such file or directory: " + path, "ListFilesCMD")
+    header = "NAME TYPE\n"
+    logger.debug("Listing files in directory: " + dir.path, "ListFilesCMD")
+    if args.short then header = "PATH MODE\n"
+    if args.long then header = "PATH PERMISSIONS OWNER GROUP SIZE MOD TYPE\n"
+
+    seeds = [dir]
+    title = "<b><"+Settings.OUTPUT.primary+">Listing files in: "+ dir.path+"\n\n"
+    dir_folders = dir.get_folders
+    dir_files = dir.get_files
+
+    if dir_folders isa string then 
+        logger.debug("Failed to get folders for directory " + dir.path + " | " + dir_folders, "ListFilesCMD")
+    else if dir_folders isa Error then
+        logger.debug("Failed to get folders for directory " + dir.path + " | " + dir_folders.trace(), "ListFilesCMD")
+    else if dir_folders == null then 
+        logger.debug("No folders found for directory " + dir.path, "ListFilesCMD")
+    else 
+        seeds = seeds+ dir_folders
+    end if 
+    if dir_files isa string then 
+        logger.warn("Failed to get files for directory " + dir.path + " | " + dir_files)
+    else if dir_files isa Error then
+        logger.warn("Failed to get files for directory " + dir.path + " | " + dir_files.trace())
+    else if dir_files == null then 
+        logger.warn("No files found for directory " + dir.path)
+    else 
+        seeds = seeds + dir_files
+    end if 
+
+    to_out = ""
+    header = "<"+Settings.OUTPUT.header + ">" + header
+    logger.debug("Initial seed list: " + seeds.len + " items", "ListFilesCMD")
+    idx = 0 
+
+
+    
+    
+    while len(seeds) > 0
+        seed = seeds.pull
+        
+        seed = File.New(seed)
+        if seed isa Error then continue 
+        if seed.path == dir.path then continue
+
+        color = [Settings.OUTPUT.primary, Settings.OUTPUT.secondary][idx % 2]
+        if seed.is_folder and args.recursive then 
+            seeds =seed.get_files + seed.get_folders + seeds 
+        end if
+        details = seed.details()
+        if args.short then 
+            to_out += "<"+Settings.FILES[details.type] + ">" + details.path + " " + details.exp + "\n"
+        else if args.long then
+            to_out += "<"+color + ">" + details.path + " " + details.permissions + " " + details.owner + " " + details.group + " " + details.size + " " + details.exp + " " + details.type + "\n"
+        else if args.recursive then
+            to_out += "<"+color + ">" + details.path + " <sub>(" + details.type + ")</sub>\n"
+        else 
+            to_out += "<"+color + ">" + details.name + " <sub>(" + details.type + ")\n"
+        end if
+        idx += 1
+    end while
+    return {"output":title+format_columns(header + to_out)+char(10),"data":dir.get_all}
+end function

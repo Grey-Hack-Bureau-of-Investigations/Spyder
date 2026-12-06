@@ -1,0 +1,45 @@
+MkdirCMD = {"name":"make_directory","alias":"mkdir","category":"file"}
+    MkdirCMD.args = [
+        Arg.New("path","path").Alias("-p").Info("The path where the new directory will be created").Required.Default(""),
+        Arg.New("name","string").Alias("-n").Info("The name of the new directory").Default(""),
+        ]
+
+    MkdirCMD.short_desc = "Create a new directory."
+    MkdirCMD.description = "Creates a new directory at the specified path with the given name."
+    MkdirCMD.usage = "mkdir -p <path> -n <name>"
+    MkdirCMD.requirements = {"ClassValue":1}
+    MkdirCMD.password = false
+    //@returns string list of files in the specified directory
+    MkdirCMD.__run__ = function(session, args)
+        
+        dir_path = args.path
+
+        file_name = args.name 
+
+        if args.name.is_null then 
+            exists = session.disk.grab_file(dir_path)
+            if exists isa Error then 
+                file_name = child_name(dir_path)
+                parent_dir = parent_path(dir_path)
+                if session.disk.grab_file(parent_dir) isa Error then 
+                    return Error.New(1,"Ubable to locate specified path","CMD:MKDIR")
+                end if
+            else if exists isa File then 
+                return Error.New("MissingParameter","No directory name specified at: "+dir_path+" try: mkdir [path] [name] ","CMD:MKDIR")
+            end if
+        else 
+            parent_dir = dir_path
+            file_name = args.name
+        end if 
+        parent_dir = session.disk.grab_file(parent_dir)
+        if parent_dir isa Error then return parent_dir.trace("CMD:MKDIR")
+        if not parent_dir.is_folder then return Error.New(57,"Specified path is not a folder","CMD:MKDIR")
+        new_dir = session.Computer.create_folder(parent_dir.path,file_name)
+        if new_dir isa Error then return new_dir.trace("CMD:MKDIR")
+        
+        dir = session.disk.grab_file(parent_dir.path+"/"+file_name)
+        if dir isa Error then return Error.New("IndexError","Unable to locate newly created directory","CMD:MKDIR")
+
+        return {"output":"Successfully created DIR "+dir.path, "data":dir.path}
+    end function
+

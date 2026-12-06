@@ -1,0 +1,62 @@
+NmapCMD = {
+    "name":"network_map",
+    "alias":"nmap",
+    "class":"network",
+    "short_desc":"Maps the network and identifies connected devices.",
+    "usage":"nmap <ip>",
+    "description":"Performs a network scan to identify connected devices and Services",
+    "args":[        
+        Arg.New("ip","ip","i").Info("The IP address of the network to scan."),
+        Kwarg.New("random","bool","r").Info("find and scan a random network."),
+        Kwarg.New("port","number","p").Info("The port to scan on the network devices, only useful for cmd piping really..."),
+        Kwarg.New("connected","bool","c").Info("Show connected devices.")
+    ],
+}
+NmapCMD.__run__ = function(session, args)
+    if args.random then
+        ip = Ip.randIp
+        if ip isa Error then return ip.trace("Nmap.Random")
+    else
+        ip = args.ip
+    end if
+    router = Router.New(ip)
+    if router isa Error then return router.trace("NmapCMD.__run__")
+    if ip == "" then display_ip = router.lan else display_ip = ip
+    output = "<"+Settings.OUTPUT.title + "><b>   Nmaping network: " + display_ip + "\n------------------------------\n"
+
+    if router isa Error then return router.trace("NmapCMD.__run__") 
+
+    port_header = "<" + Settings.OUTPUT.primary + ">║ LAN ║ PORT ║ SERVICE ║ VERSION ║ STATUS ║"
+
+    scanned_ports = router.map_ports(router.modem)
+    if len(scanned_ports.indexes) > 0 then 
+        sort(scanned_ports, "lan")
+        ports = port_header
+        for port in scanned_ports.indexes
+            po = scanned_ports[port]
+            ports = ports +"\n<"+ Settings.OUTPUT.secondary + ">╠ " + po.values[:-1].join(" ║ ") + " ╢"
+        end for
+        ports = format_columns(ports)
+        pr = len(split(format_columns(ports),"\n")[0])
+    else 
+        ports = "No ports found..."
+        pr = len(ports)
+    end if
+    //title ="<"+ Settings.OUTPUT.title + ">╔══════════════════════════════╗\n"+ "<"+ Settings.OUTPUT.title + ">║ Nmaping network: " + display_ip + "\n"+"<"+ Settings.OUTPUT.title + ">╚══════════════════════════════╝\n"
+    title = str("Nmaping network: " + display_ip).boxify(3,"<"+ Settings.OUTPUT.title + ">") +char(10)
+
+    output = title + ports
+    if args.connected then
+        devices = ""
+        for ip in router.connected_devices(router.modem).indexes
+            device = router.connected_devices(router.modem)[ip]
+            devices = devices + "\n<"+ Settings.OUTPUT.data + ">" + device.lan + " " + device.type + " " + device.used_ports.indexes
+        end for
+        output = output + "\n    Connected Devices: \n-----------------------------" +format_columns(devices)
+    end if
+
+    return {
+        "output":output,
+        "data":router
+    }
+end function

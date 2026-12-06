@@ -1,0 +1,48 @@
+CommandsCMD ={
+    "name":"commands",
+    "alias":"cmds",
+    "description":"Lists all available commands.",
+    "usage":"commands","requirements":[],
+    "short_desc":"List all available commands.",
+    "class":"Utility",
+    "args":[
+        Kwarg.New("description","bool","d").Description("Whether to include command descriptions in the output.").Required(false).Default(false),
+        Arg.New("class","string","c").Description("Filter commands by class.").Required(false).Default("")
+        ]
+    }
+CommandsCMD.__run__ = function(kernel,args)
+    cmds = CommandLoader.GetCommands()
+    out = "<"+Settings.CLI.topline + "><b>Available Commands:</b>\n<"+Settings.CLI.input+">"
+    to_format = {}
+    current_class = ""
+    for cmd in cmds
+        if args.class != "" and cmd.class != args.class then continue
+        if not to_format.hasIndex(cmd.class) then to_format[cmd.class] = {} 
+        if args.description then 
+            //out = out + "<"+Settings.CLI.input + ">" + cmd.name + " - " + cmd.short_desc + "\n"
+            to_format[cmd.class][cmd.name] = cmd.short_desc
+        else 
+            if cmd.alias != null and cmd.alias != cmd.name then 
+                to_format[cmd.class][cmd.name] = "(" + cmd.alias + ") "
+            else
+                to_format[cmd.class][cmd.name] = "~ " 
+            end if
+        end if 
+    end for
+
+    
+    for class in to_format.indexes
+        out = out + "<size=20><"+Settings.OUTPUT.header+">[" + class + "]\n"
+        data = ""
+        for cmd in to_format[class].indexes
+            data = data + "<"+Settings.OUTPUT.primary+">" + cmd + " - <"+Settings.OUTPUT.secondary+">" + to_format[class][cmd] + "\n"
+        end for 
+        if not args.description then
+            out = out + format_columns(data) + "\n\n"
+        else 
+            out = out + data + "\n"
+        end if
+    end for
+     
+    return {"output":out,"data":cmds}
+end function

@@ -1,0 +1,24 @@
+// @ignore-file unresolved-reference
+LaunchCMD = {
+    "name": "launch",
+    "alias":"run",
+    "description":"launch a binary or exe in the current session. This is a risky command as it can affect the stability and security of the session",
+    "short_desc": "launch a binary or exe",
+    "usage": "launch <binary_or_exe>",
+    "example": "launch /usr/bin/FileExplorer.exe -a '/root'",
+    "requirments": {"ClassValue": 1},
+    "args":[
+        Arg.New("path","path","p").Info("The path to the binary or executable to launch").Required,
+        Kwarg.New("arguments","string","a").Info("Arguments to pass to the binary or executable"),
+        Kwarg.New("safe_launch","bool","s").Info("purges the GCO before launching the binary incase its a trap. (recommended)")
+    ]
+}
+LaunchCMD.__run__ = function(session, args)
+    if not session.hasIndex("Shell") or session.Shell isa Error then return Error.New("InvalidSession","This session can not run shell required commands","LaunchCMD")
+    if args.safe_launch then
+        logger.warn("Safe launch enabled: purging GCO before launching the binary *but not actualy because idk what im doing*")
+    end if 
+    error = session.Shell.launch(args.path, args.arguments)
+    if error isa Error then return error
+    return {"output": "launched " + args.path, "data": {"path": args.path, "arguments": args.arguments}}
+end function 

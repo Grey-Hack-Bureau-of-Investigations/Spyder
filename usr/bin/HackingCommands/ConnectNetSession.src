@@ -1,0 +1,33 @@
+// @ignore-file unresolved-reference
+ConnectNetSession_CMD = {
+    "name":"netuse",
+    "alias":"nuse",
+    "description":"Connect to a network session and show all relevent information",
+    "requires":{"ClassValue":2},
+    "short_desc":"Showes network session information",
+    "args":[
+        Arg.New("target_ip","ip").Info("Target IP address of the network session").Required,
+        Arg.New("target_port","number").Info("Target port of the network session").Default(0),
+    ],
+    "usage":"netuse <target_ip> [target_port]"
+}
+ConnectNetSession_CMD.__run__ = function(system,args)
+    target_ip = args.target_ip
+    target_port = args.target_port
+
+    if not system isa System then return Error.New("SystemError","Invalid system object","Lmap")
+    if not system.Libraries.metaxploit then return Error.New("SystemError","Missing required libraries","Lmap")
+    // Implement the logic to connect to the network session here
+    target = {"ip":target_ip,"lan":0,"port":target_port}
+    if is_lan_ip(target_ip) then 
+        target.lan = target_ip
+        target.ip = ""
+    end if 
+
+    session = NetsessionMaster.create_session(system.Libraries.metaxploit, target, system)
+    if session isa Error then return session 
+    out = session.show_details
+    return {"output": out, "data": session}
+end function
+
+

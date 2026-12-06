@@ -1,0 +1,141 @@
+// @ignore-file unresolved-reference
+
+BruteForce = {
+    "name":"brute",
+    "alias":"hydra",
+    "description":"Brute force cracking using GBI's deprecated Hydra, Capable of launching on shell instances for local user escalation",
+    "usage":"brute <hash> [options]",
+    "short_desc":"Brute force hash cracking using Hydra",
+    "args":[
+        Kwarg.New("Hash","string","h").Info("Password hash to crack"),
+        Kwarg.New("User","string","u").Info("Username for trying to brute force a get_shell instance").Default(""),
+        Kwarg.New("max_tries","int","m").Info("Maximum number of attempts for brute force").Default(200000),
+        Kwarg.New("seed","string","s").Info("Seed for the brute force generator").Default(null),
+        Kwarg.New("set_session","bool","S").Info("Whether to set the new session as active").Default(false),
+        Kwarg.New("disk_passwords","bool","d").Info("Attempt to crack the local passwords found on the current sessions disk").Default(false)
+    ]
+}
+BruteForce._debug = function(msg)
+    logger.debug(msg, "BruteForce")
+end function
+
+BruteForce.__crack_hash__ = function(hs,hydra)
+        hydra.TestCases.SeededHash.hash = hs
+        hydra.testcase = @hydra.TestHash
+        password = hydra.run
+        return {"output": password,"data":password}
+end function
+
+BruteForce.__brute_user__ = function(session,user,hydra,set)
+    if not session.Shell or session.Shell isa Error then return Error.New("ShellError","No valid shell session","BruteForce")
+        hydra.TestCases.Shell.user = user
+        hydra.testcase = @hydra.TestShell
+        hydra.TestCases.Shell.set_gco = true
+        get_custom_object.Hydra = hydra 
+        rce = session.Shell.rce("get_custom_object.Hydra.run")
+        if rce isa Error then return rce.trace("BruteForceCMD")
+        if not get_custom_object.hasIndex("__hydra__") then return Error.New("HydraFailure","Failed to find user password","BruteForce")
+        result = get_custom_object.__hydra__
+        if result.shell and typeof(result.shell) == "shell" then 
+            shell = Shell.New(result.shell)
+            if shell isa Error then return shell.trace("BruteForce")
+            session = Sessions.New(shell)
+            if not session or session isa Error then return Error.New("SessionError","Failed to create new session","BruteForce")
+            if session isa Error then return session.trace("ScanRemoteTargetCMD")
+            if set then
+                Cloud.ActiveSession = session
+                Cloud.ActiveSystem = session
+                out = "Switched to session ID "+session.id+" ("+session.uuid+")"
+                return {"data":session, "output":out, "update":true}
+            else 
+                return {"data":session, "output":"Created new session without switching"}
+            end if
+        else 
+            return Error.New("ShellError","Failed to create shell from result, got: "+typeof(result),"BruteForce")
+        end if
+end function
+
+BruteForce.__brute_disk_passwords__ = function(session,hydra)
+    passwords = session.disk.passwords
+    to_map = {}
+    for password in passwords
+        to_map[password.value] = false 
+    end for
+    self._debug("Starting brute force on disk passwords: "+to_map)
+
+    hydra.TestCases.RefMap.to_crack = to_map
+    hydra.testcase = @hydra.TestMap
+    err = hydra.run
+    if err isa Error then return err.trace("BruteForce")
+    self._debug("Hydra run completed: "+ err)
+    cracked = hydra.TestCases.RefMap.cracked
+
+    self._debug("Cracked passwords: "+cracked)
+    // Cracked passwords: {"8d86341404a29c76aab264b9e191b4a1": "00700", "8eb0982dcfde66dd2e1f34409c013306": "enten", "a0233013f76b88ee548b4d2aa05d69b0": "runky", "5b1b2e6e6c924e15e6ac6f8437663b4e": "Wingerso"}
+    
+    if cracked.len == 0 then
+        return Error.New("HydraError","No passwords were cracked","BruteForce")
+    end if
+
+    self._debug("Updating session disk passwords: "+session.disk.passwords)
+    for account in session.disk.passwords
+        user = account.key
+        pw = account.value
+        if cracked.hasIndex(pw) then
+            if cracked[pw] != false then
+                session.disk.passwords[user] = cracked[pw]
+            end if
+        end if 
+    end for
+    self._debug("Session disk passwords after update: "+session.disk.passwords)
+
+    pp = ""
+
+    if Kernel.__inits__.database then
+        er = Kernel.Database.load_or_create("Credentials", "Cracked",["user","password"])
+        if er isa Error then logger.debug(er.msg, "BruteForce")
+        db = true 
+    else 
+        db = false 
+    end if
+
+    for ac in session.disk.passwords
+        pp = pp + "<"+Settings.OUTPUT.primary+">" + ac.key + " : <"+Settings.OUTPUT.secondary+">" + ac.value + "\n"
+        if db then
+            if len(ac.value) == len(md5(ac.value)) then continue 
+            er = Kernel.Database.add_records("Credentials", "Cracked", {"user": ac.key, "password": ac.value})
+            if er isa Error then logger.debug(er.msg, "BruteForce")
+            table = ["Mail","Bank"][not ac.value.is_match("\@")]
+            result = Kernel.Database.update_where("Credentials",table,{"password":md5(ac.value)},{"password": ac.value})
+                    if result isa Error then continue 
+                    self._debug("Updated " + result + " record(s)")
+                    Kernel.Database.save_database("Credentials")
+        end if 
+    end for
+
+    return {"data":session.disk.passwords, "output":"Updated passwords\n"+pp, "update":true}
+end function
+
+
+BruteForce.__run__ = function(session,args)
+    hs = args.Hash
+    max_tries = args.max_tries
+    seed = args.seed
+    hydra = Hydra.init(session.ip)
+    if not hydra.initialized then
+        return Error.New("InitFailure","Hydra failed to initialize","BruteForce")
+    end if 
+    hydra.limit = max_tries
+    if seed != null then
+        hydra.seed = seed
+    end if
+
+    if hs != "" then 
+        return self.__crack_hash__(hs,hydra)
+    else if args.User != "" then
+        return self.__brute_user__(session,args.User,hydra,args.set_session)
+    else if args.disk_passwords then 
+        return self.__brute_disk_passwords__(session,hydra)
+    end if
+    return Error.New("HashError","No hash provided","BruteForce")
+end function

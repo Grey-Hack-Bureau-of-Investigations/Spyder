@@ -1,0 +1,211 @@
+// @ignore-file unresolved-reference
+RshellCMD = {
+    "name":"rshell",
+    "alias":"rc",
+    "description":"Manage remote shells, and servers, requires metaxploit to be loaded on the system for any action",
+    "short_desc":"Manage remote shells",
+    "usage":"rshell [options]",
+    "requirements":{"ClassValue":2},
+    "meta":null,
+    "args":[
+        Kwarg.New("targets","bool","t").Info("Show the targets connected to the systems rshell server"),
+        Kwarg.New("load_id","int","l").Info("Specify the target ID for the rshell client to start a session on that system"),
+        Kwarg.New("install","bool","i").Info("Install the rshell server"),
+        Kwarg.New("start","bool","s").Info("Start the rshell server"),
+        Kwarg.New("stop","bool","x").Info("Stop the rshell server"),
+        Kwarg.New("restart","bool","r").Info("Restart the rshell server"),
+        Kwarg.New("kill","bool","k").Info("removes the rshells listed from the rshell server killing their proccess on the target."),
+        Kwarg.New("client","ip","c").Info("Start a rshell on the system to the specified server ip"),
+        Kwarg.New("client_port","int","P").Info("Specify the port for the client to connect to the server").Default(1222),
+        Kwarg.New("proccess_name","string","n").Info("Specify the name of the rshell_client to start on the system").Default("watchdog"),
+    ]
+}
+
+RshellCMD.targetInfo = function(target)
+    if typeof(target) != "shell" then return Error.New("TargetError","Invalid target object","Rshell")
+    hc = target.host_computer 
+    info = hc.public_ip + " | "+hc.local_ip + " | "+get_name(hc)
+    return info
+end function
+
+RshellCMD.loadTargets = function(system,args)
+    meta = self.MetaxploitLib(system)
+    if meta isa Error then return meta
+    server = rshell_server(meta)
+    if server isa string or server == null then 
+        return Error.New("RshellError","Failed to load rshell server. "+server,"Rshell")
+    end if 
+    if server isa list then 
+        tinfo = ["<#7af>ID | IP | LAN | NAME"]
+        for target in server
+            tinfo.push("<#3af>[" + len(tinfo) + "] | " +self.targetInfo(target))
+        end for
+        tinfo = format_columns(tinfo.join("\n"))
+
+        return {"data":server,"output":tinfo}
+    end if
+
+end function
+RshellCMD.loadTarget = function(system,args)
+    meta = self.MetaxploitLib(system)
+    if meta isa Error then return meta
+    server = rshell_server(meta)
+    if server isa string or server == null then 
+        return Error.New("RshellError","Failed to load rshell server. "+server,"Rshell")
+    end if 
+    if server isa list then 
+        if args.load_id <= 0 or args.load_id > len(server) then 
+            return Error.New("ArgumentError","Invalid target ID","Rshell")
+        end if
+        target = server[args.load_id-1]
+        if typeof(target) != "shell" then return Error.New("TargetError","Invalid target object, got:"+typeof(target),"Rshell")
+        shell = Shell.New(target)
+        if shell isa Error then 
+            return shell.trace("Rshell.loadTarget")
+        end if
+        session = Sessions.New(shell)
+        if session isa Error then 
+            return session.trace("Rshell.loadTarget")
+        end if
+        
+        session.source = "rshell"
+        session.type = "rshell"
+
+        Cloud.ActiveSession = session
+        Cloud.ActiveSystem = session
+        out = "Switched to session ID "+session.id+" ("+session.uuid+")"
+        return {"data":session, "output":out, "update":true}
+    end if
+end function
+RshellCMD.installServer = function(system,args)
+    return self.manageService(system,"install")
+end function
+
+RshellCMD.RshellLib = function(system)
+    if not system.Services.hasIndex("rshell") or system.Services.rshell isa number then
+        return Error.New("LibraryError","Rshell service is not installed","Rshell")
+    end if
+    service = system.Services.rshell
+    logger.debug("Rshell service object: " + str(service), "Rshell")
+    if service isa Error then return service
+    if not service isa number or not service isa string and service.hasIndex("lib") then
+        service = service.lib
+    end if
+    if typeof(service) != "service" then return Error.New("LibraryError","Invalid rshell service object: "+str(service) + typeof(service),"Rshell")
+    return service
+end function
+
+RshellCMD.MetaxploitLib = function(system)
+    logger.debug("verifying metaxploit library","Rshell")
+    if not system.Libraries.hasIndex("metaxploit") or system.Libraries.metaxploit isa number then
+        return Error.New("LibraryError","Metaxploit library is not loaded","Rshell")
+    end if
+    lib = system.Libraries.metaxploit
+    logger.debug("Metaxploit library object: " + typeof(lib) + ": "+lib.indexes, "Rshell")
+    if lib isa Error then return lib
+    if (not lib isa number and not lib isa string) and lib.hasIndex("lib") then
+        lib = lib.lib
+    end if
+    if typeof(lib) != "MetaxploitLib" then return Error.New("LibraryError","Invalid metaxploit library object: "+str(lib) + typeof(lib),"Rshell")
+    return lib
+end function
+
+RshellCMD.manageService = function(system, action)
+    logger.debug("Managing Rshell service with action: " + action,"Rshell")
+    service = self.RshellLib(system)
+    if service isa Error then return service
+    if action == "start" then
+        result = start_service(service)
+    else if action == "stop" then
+        result = stop_service(service)
+    else if action == "install" then
+        result = install_service(service)
+    else
+        return Error.New("ArgumentError",
+            "Invalid service action","Rshell")
+    end if
+    if result isa string or not result then return Error.New("ServiceError","Rshell service operation failed: " + str(result),"Rshell")
+    return {"data":system,"output":"Rshell service "+action+" successful"}
+end function
+
+RshellCMD.startServer = function(system,args)
+    return self.manageService(system,"start")
+end function
+
+RshellCMD.stopServer = function(system,args)
+    return self.manageService(system,"stop")
+end function
+
+RshellCMD.restartServer = function(system,args)
+    result = self.stopServer(system,args)
+    if result isa Error then return result
+
+    result = self.startServer(system,args)
+    if result isa Error then return result
+
+    return {"data":system,
+        "output":"Rshell service restarted successfully"}
+end function
+
+RshellCMD.startClient = function(system,args)
+    if not system.Shell or system.Shell isa Error then 
+        return Error.New("ShellError","System does not have a shell","Rshell")
+    end if
+    meta = self.MetaxploitLib(system)
+    if meta isa Error then return meta
+    
+    client = rshell_client(meta,args.client,args.client_port,args.proccess_name)
+    logger.info("Rshell Proccess created!")
+    logger.debug("Rshell Client attempted: " + str(client), "Rshell")
+    if client isa string then 
+        return Error.New("RshellError","Failed to connect "+client,"Rshell")
+    else if client == null or client == false then 
+        return Error.New("RshellError","Rshell client failed to start","Rshell")
+    else if client == true then 
+        return {"data":client,"output":"Rshell client started successfully as "+args.proccess_name}
+    end if
+end function
+
+RshellCMD.__run__ = function(system: System,args:map)
+    if not system isa System then return Error.New("SystemError","Invalid system object","Rshell")
+    
+    // prevents multiple actions from being specified at once
+    actions = 0
+    for key in ["targets","load_id","start","stop",
+        "restart","kill","client","install"]
+        if args.hasIndex(key) then
+            if args[key] then actions = actions + 1
+        end if
+    end for
+
+    if actions == 0 then return Error.New("ArgumentError","No valid action provided","Rshell")
+   
+
+    if actions > 1 then return Error.New("ArgumentError","Only one action may be specified","Rshell")
+    
+    if not system.Services.rshell then return Error.New("ServiceError","Rshell library is missing from the system","Rshell")
+    self.rshell= system.Services.rshell
+    if args.start then
+        return self.startServer(system,args)
+    else if args.stop then
+        return self.stopServer(system,args)
+    else if args.restart then
+        return self.restartServer(system,args)
+    else if args["install"] then
+        return self.installServer(system,args)
+    end if
+
+    if not system.Libraries.metaxploit then return Error.New("LibraryError","Metaxploit library is not loaded","Rshell")
+    
+    self.meta = system.Libraries.metaxploit
+    
+    if args.targets then
+        return self.loadTargets(system,args)
+    else if args.load_id then
+        return self.loadTarget(system,args)
+    else if args.client then
+        return self.startClient(system,args)
+    end if
+
+    return Error.New("ArgumentError","Action not implemented","Rshell")
+end function

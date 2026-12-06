@@ -1,0 +1,578 @@
+
+// Arg: positional argument, matched by position in the input.
+// Kwarg: keyword argument, matched by --name or -alias in the input.
+// SentArg: quoted argument, matched by initiator/terminator (default: single-quote).
+// data_types: str, int, float, bool, list, enum, ip, lan, email, pathabs, pathrel, path, url,
+// example input: scan -p 8080 --target 1.1.1.1 --silent_scan --showall --mode silent
+
+Arg = {"name":null,"type":null,"required":false,"default":null,"description":"","enum":null,"classID":"arg","stdin":false}
+    Arg.New = function(name: string,type:string = "string",alias: string = null):map 
+        arg= new Arg
+        arg.name = name
+        arg.type = type
+        arg.alias = alias
+        if arg.alias[0] == "-" then arg.alias = arg.alias[1:]
+        return arg
+    end function
+    Arg.Description = function(desc)
+        self.description = desc
+        return self
+    end function
+    Arg.Required = function(req=true)
+        self.required = req
+        return self
+    end function
+    Arg.Default = function(def)
+        self.default = def
+        return self
+    end function
+    Arg.Enum = function(enum)
+        self.enum = enum
+        return self
+    end function
+    Arg.Input = function(stdin=true)
+        self.stdin = stdin
+        return self
+    end function
+    Arg.Alias = function(alias)
+        self.alias = alias
+        if self.alias[0] == "-" then self.alias = self.alias[1:]
+        return self
+    end function
+    Arg.Info = function(info)
+        self.description = info
+        return self
+    end function
+
+Kwarg = new Arg
+    // alias: short flag name, e.g. Kwarg.New("port","int","p") matches --port or -p
+    Kwarg.New = function(name,type="str",alias=null)
+        kwarg = new Kwarg
+        kwarg.name = name
+        kwarg.classID = "kwarg"
+        kwarg.type = type
+        kwarg.alias = alias
+        return kwarg
+    end function
+    Kwarg.Input = function(stdin=true)
+        self.stdin = stdin
+        return self
+    end function
+
+
+SentArg = new Arg
+    // SentArg is a kwarg whose value is a quoted multi-word string.
+    // This is used for cmd piping I belive. 
+    // ex. SentArg.New("payload","p") matches --payload 'hello world' or -p 'hello world'
+    SentArg.New = function(name,alias=null)
+        sent_arg = new SentArg
+        sent_arg.name = name
+        sent_arg.alias = alias
+        sent_arg.classID = "sarg"
+        sent_arg.initiator = "'"
+        sent_arg.terminator = "'"
+        return sent_arg
+    end function
+    SentArg.Input = function(stdin=true)
+        self.stdin = stdin
+        return self
+    end function
+    SentArg.Initiator = function(c)
+        self.initiator = c
+        self.terminator = c
+        return self
+    end function
+    SentArg.Terminator = function(c)
+        self.terminator = c
+        return self
+    end function
+
+
+
+
+Argparse = {}
+    Argparse.New = function(text,kernel=null)
+        if kernel == null then kernel = globals["Kernel"]
+        args = new Argparse
+        args.text = text
+        args.kernel = kernel
+        self._debug("Parsing input: " + text)
+        args.args = args.parse_input(text)
+        if args.args isa Error then
+            return args.args.trace("Argparse")
+        end if
+        return args
+    end function
+
+// Returns the Args list from a command object, or [] if none defined.
+Argparse.load_args = function(command)
+    if not command.hasIndex("args") then return []
+    return command.args
+end function
+
+Argparse.arg_types = function(command)
+    if not command.hasIndex("args") then return []
+    types = {}
+    for arg in command.args
+        types[arg.name] = {"type": arg.type,"name": arg.name,"alias": arg.alias,"input": arg.stdin}
+        types[arg.alias] = {"type": arg.type,"name": arg.name,"alias": arg.alias,"input": arg.stdin}
+    end for
+    return types
+end function
+
+Argparse.arg_type = function(arg) 
+    
+    if is_lan_ip(arg) then
+        return "lan"
+    end if
+
+    if is_valid_ip(arg) then
+        return "ip"
+    end if
+    if is_valid_email(arg) then
+        return "email"
+    end if
+    if is_valid_url(arg) then
+        return "url"
+    end if
+    if to_int(arg) isa number then
+        return "integer"
+    end if
+    if is_path(arg) then
+        return "path"
+    end if
+    return "string"
+end function
+
+// Tokenize input respecting single-quoted strings as one token.
+// ex. "run 'hello world' --flag" -> ["run", "hello world", "--flag"]
+Argparse.tokenize = function(input)
+    tokens = []
+    current = ""
+    sq = "'"
+    sqc = 39 
+    dq = """"
+    dqc = 34
+    in_string = false
+    for c in input
+        if not in_string and (c.code == sqc or c.code == dqc) then
+            in_string = true
+            string_char = c
+        else if in_string and c.code == string_char.code then
+            in_string = false
+            tokens.push(current)
+            current = ""
+        else if not in_string and c == " " then
+            if current != "" then
+                tokens.push(current)
+                current = ""
+            end if
+        else
+            current = current + c
+        end if
+    end for
+    if in_string then return Error.New("InvalidInput","Unterminated string in input.","Argparse.tokenize")
+    if current != "" then tokens.push(current)
+    return tokens
+end function
+
+// Parse a raw input string into {command, kwargs, positional}.
+// --name or -alias with a following non-flag token => kwarg with value
+// --flag or -f with no following value              => kwarg set to true
+// bare tokens (no dash prefix)                      => positional list
+
+Argparse.parse_input = function(input)
+    if input isa string then tokens = self.tokenize(input) else tokens = input
+    self._debug("tokenized input: "+tokens)
+    if tokens isa Error then return tokens.trace("Argparse.parse_input")
+    if len(tokens) == 0 then return {"command": null, "kwargs": {}, "positional": []}
+    command = tokens[0]
+    kwargs = {}
+    positional = []
+    i = 1
+    cmd_obj = CommandLoader.GetCommand(command)
+    if cmd_obj isa Error then return cmd_obj.trace("Argparse.parse_input")
+    self._debug("parse_input: command fetched: " + cmd_obj.name)
+    cmd_args = Argparse.arg_types(cmd_obj)
+    if cmd_args isa Error then return cmd_args.trace("Argparse.parse_input")
+    self._debug("parse_input: command arguments fetched: " + cmd_args.indexes)
+
+
+    while i < len(tokens)
+        token = tokens[i]
+        self._debug("parse_input: processing token: " + token)
+        if token[0:2] == "--" then
+            name = token[2:len(token)]
+            if i + 1 < len(tokens) and tokens[i + 1][0:1] != "-" then
+                // check the type of the argument based on its value
+                if not cmd_args.hasIndex(name) then 
+                    return Error.New("InvalidInput","invalid argument: " + name,"Argparse.parse_input")
+                end if
+                if cmd_args[name].type != "bool" then
+                    kwargs[name] = tokens[i + 1]
+                    i = i + 1 
+                // if the type is bool, set it to true
+                else
+                    kwargs[name] = true
+                end if
+            else
+                kwargs[name] = true
+            end if
+
+        // checking for single-dash alias, but only if it's not a negative number (e.g. -p 8080 vs -1.2)
+        else if token[0:1] == "-" then
+            name = token[1:len(token)]
+
+            if i + 1 < len(tokens) and tokens[i + 1][0:1] != "-" then
+                if not cmd_args.hasIndex(name) then 
+                    return Error.New("InvalidInput","invalid argument: " + name,"Argparse.parse_input")
+                end if
+                if cmd_args[name].type != "bool" then
+                    kwargs[name] = tokens[i + 1]
+                    i = i + 1 
+                // if the type is bool, set it to true
+                else
+                    kwargs[name] = true
+                end if
+            else
+                kwargs[name] = true
+            end if
+        else
+            positional.push(token)
+        end if
+        i = i + 1
+    end while
+    
+    self._debug("parse_input: final parsed result")
+    return {"command": command, "kwargs": kwargs, "positional": positional}
+end function
+
+Argparse.path_resolve = function(pth, current_dir)
+    if pth == "/" then return "/"
+    segments = pth.split("/")
+    temp_dir = ""
+    for segment in segments
+        if segment == ".." then
+            temp_dir = temp_dir + "/" + parent_path(current_dir)
+        else if segment == "." then
+            temp_dir = temp_dir + "/" + current_dir
+        else
+            temp_dir = temp_dir + "/" + segment
+        end if
+    end for
+    temp_dir = temp_dir.replace("//","/")  // remove any double slashes that may have been introduced
+    
+    return temp_dir
+
+end function
+
+// Cast a string value to the arg's declared type.
+Argparse.cast_value = function(value, argtype)
+    if argtype.indexOf("|") != null then 
+        types = argtype.split("\|")
+        self._debug("multi_type arg detected: "+types)
+    else 
+        types = [argtype]
+    end if 
+
+    error = false 
+    errors = []
+    rem = len(types)
+    for type in types
+        
+        if type == "" or type == null then continue
+        if len(types) > 1 then self._debug("testing type "+type + " for " + value)
+        if error != false then
+            errors.push(error)
+            error = false 
+        end if 
+        rem = rem - 1
+        if value == "" or value == null then return "" // empty value, return null to be handled by default/required logic
+        if type == "int" or type == "integer" or type == "number" then 
+            x = val(value)
+            if x == null then 
+                error = Error.New("InvalidArgument","Expected an integer value, got '<u>"+value+"</u>'.","Argparse.cast_value") 
+                continue
+            end if 
+            if x == "0" then return 0 // handle 0 case since to_int returns "0" for non-numeric strings
+
+            if x isa number then return x 
+            error = Error.New("InvalidArgument","Expected an integer value, got '<u>"+typeof(value) +"("+value+")</u>'.","Argparse.cast_value")
+            continue
+        end if
+        if type == "float" then 
+            if not value.is_match("^[+-]?(?:\d*\.\d+)$") then 
+                error = Error.New("InvalidArgument","Expected a float value, got '<u>"+value+"</u>'.","Argparse.cast_value") 
+                continue
+            else 
+                return to_int(value)
+            end if 
+        end if
+
+        if type == "bool" or type == "boolean" then
+            if value == true or value == 1 or value == "true" or value == "1" then return true
+            return false
+        end if
+
+        // non numerics 
+        if value isa number and rem == 0 then 
+            error = Error.New("InvalidArgument", "flag? here? no dude hit the docs', this here's kwarg argument","Argparse.cast_value")
+            continue
+        end if
+        if type == "list" then
+            if not value.indexOf(",") then 
+                error = Error.New("InvalidArgument","Expected a comma-separated list, got '<u>"+value+"</u>'.","Argparse.cast_value") 
+                continue
+            else 
+                return value.split(",")
+            end if 
+        end if
+        if type == "ip" then
+            ip = value
+            if ip isa number and len(types) != 1 then continue
+            
+            if value.is_match("[A-z]") then ip = nslookup(value)
+            if not is_valid_ip(ip) then 
+                error = Error.New("InvalidArgument","Expected an IP address, got '<u>"+ip+"</u>'.","Argparse.cast_value")
+                continue
+            else 
+                if is_valid_ip(ip) then return ip
+            end if
+        end if
+        if type == "lan" then
+            if not is_lan_ip(value) then 
+                error = Error.New("InvalidArgument","Expected a LAN IP address, got '<u>"+value+"</u>'.","Argparse.cast_value") 
+                continue
+            else 
+                return value
+            end if 
+        end if
+        if type == "email" then
+            if not is_valid_email(value) then 
+                error = Error.New("InvalidArgument","Expected an email address, got '<u>"+value+"</u>'.","Argparse.cast_value")
+                continue
+            else 
+                return value
+            end if 
+        end if
+        if type == "url" then
+            if value[0:4] != "www." then value = "www."+value
+            if not is_valid_url(value) then 
+                error = Error.New("InvalidArgument","Expected a URL, got '<u>"+value+"</u>'.","Argparse.cast_value") 
+                continue
+            else 
+                return value
+            end if 
+        end if
+        if type == "pathabs" then
+            if not is_abs_path(value) then 
+                error = Error.New("InvalidArgument","Expected an absolute file path, got '<u>"+value+"</u>'.","Argparse.cast_value") 
+                continue
+            else 
+                return value
+            end if 
+        end if
+        if type == "pathrel" then
+            if not is_local_path(value) then 
+                error = Error.New("InvalidArgument","Expected a relative file path, got '<u>"+value+"</u>'.","Argparse.cast_value") 
+                continue
+            else 
+                v = self.path_resolve(value, self.kernel.dir)
+                return v
+            end if 
+        end if
+        
+
+        if type == "path" then
+            if value == null or value == " " or value == "" or value isa number then return Error.New("ParseError","argument can not be empty: expects <u>"+type+"</u>","argparse")
+            if value[-1] =="/" and len(value) > 1 then value = value[0:-1]
+            if value == "/" then return "/" 
+            if value == ".." then return parent_path(self.kernel.dir)
+            if typeof(value) == "string" and value.starts_with("../") then return parent_path(self.kernel.dir) + value[3:]
+            if value == "." then return self.kernel.dir
+            if typeof(value) == "string" and value.starts_with("./") then return self.kernel.dir + "/" + value[2:]
+            if typeof(value) == "string" and value.starts_with("~/") then return self.kernel.home_dir + "/" + value[2:]
+            if typeof(value) == "string" and value.starts_with("~") then return self.kernel.home_dir
+            if value[0] != "/" then value = self.kernel.dir + "/" + value 
+
+            if not is_path(value) then 
+                error = Error.New("InvalidArgument","Expected a file path, got '<u>"+value+"</u>'.","Argparse.cast_value") 
+                continue
+            else 
+                return self.path_resolve(value, self.kernel.dir)
+            end if 
+        end if
+
+        if type == "str" or type == "string" then 
+            if value == null or value == "" or len(value) == 0 or value isa number then 
+                error = Error.New("InputError"," argument cannot be empty.","Argparse.cast_value.string")
+                continue
+            end if 
+            return value
+        end if
+        if type == "any" then return value
+    end for 
+
+    if error != false then 
+        errors.push(error)
+    end if 
+
+    if len(errors)>1 then 
+        return Error.New("InvalidArguments","Argument expected a <u>"+types.join(" | ")+ "</u> however "+value + " was not an accepted value")
+    else if len(errors) == 1 then 
+        return errors[0]  
+    else 
+        return 0 
+    end if
+end function
+
+// Validate a single parsed value against its arg definition.
+// Returns the cast/default value, or an Error.
+Argparse.check_arg = function(arg_def, data)
+    if arg_def.stdin and (data == null or data == "") then
+        return self.cast_value(Sys.fetch, arg_def.type)
+    end if
+
+    if data == null or data == "" then
+        if arg_def.required then
+            return Error.New("MissingArgument","Argument '<u>"+arg_def.name+"</u>' is required.","Argparse.check_arg")
+        end if
+        if arg_def.stdin then
+            return self.cast_value(Sys.fetch, arg_def.type)
+        end if
+        return self.cast_value(arg_def.default, arg_def.type)
+    end if
+    if arg_def.enum != null then
+        r = self.check_enum(data, arg_def.enum)
+        if r isa Error then return r
+    end if
+
+    error = self.cast_value(data, arg_def.type)
+    if error isa Error then
+        error.msg = "<u>"+arg_def.name+"</u> "+ error.msg 
+    end if 
+    return error
+end function
+
+// Verify that value exists in the enum list or as a key in the enum map.
+Argparse.check_enum = function(value, enum)
+    if typeof(enum) == typeof([]) then
+        if enum.indexOf(value) != null then return true
+        choices = enum
+    else
+        if enum.hasIndex(value) then return true
+        choices = enum.indexes
+    end if
+    return Error.New("InvalidArgument","'<u>"+value+"' is not a valid option. Valid options: "+choices.join(", "),"Argparse.check_enum")
+end function
+
+// Validate all parsed tokens against a command's Args list.
+// Returns a {argName: value} map on success, or an Error on the first failure.
+// Usage: result = Argparse.New(input_string).validate(MyCommand)
+Argparse.validate  = function(command)
+    if command == null then return Error.New("InvalidArgument","Command cannot be null.","Argparse.validate")
+    self.command = command
+    arg_defs = self.load_args(command)
+    parsed = self.args
+    self._debug("parsed args: " + parsed)
+    result = {}
+    pos_index = 0
+
+    for arg_def in arg_defs
+        self._debug("validating argument: " + arg_def.name)
+        value = null
+        //if arg_def.stdin then value = Sys.fetch
+
+        if arg_def.classID == "kwarg" or arg_def.classID == "sarg" then
+            
+            if parsed.kwargs.hasIndex(arg_def.name) then
+                value = parsed.kwargs[arg_def.name]
+            else if arg_def.hasIndex("alias") and arg_def.alias != null then
+                if parsed.kwargs.hasIndex(arg_def.alias) then
+                    value = parsed.kwargs[arg_def.alias]
+                end if
+            end if
+
+            if value[0] == "$" then
+                if self.kernel.ENV.hasIndex(value[1:]) then 
+                    value = self.kernel.ENV[value[1:]]
+                else 
+                    self._warn("Value '<u>"+value[1:]+"' for argument '<u>"+arg_def.name+"' does not exist as an environment variable. "+self.kernel.ENV) 
+                end if
+            end if
+            self._debug("comparing argument value: " + value + " against " + arg_def.name)
+            checked = self.check_arg(arg_def, value)
+            if checked isa Error then return checked
+            result[arg_def.name] = checked
+        else if arg_def.classID == "arg" then
+            
+            if pos_index < len(parsed.positional) then
+                value = parsed.positional[pos_index]
+                pos_index = pos_index + 1
+            end if
+            if value[0] == "$" then
+                if self.kernel.ENV.hasIndex(value[1:]) then 
+                    value = self.kernel.ENV[value[1:]]
+                else 
+                    self._warn("Value '<u>"+value[1:]+"' for argument '<u>"+arg_def.name+"' does not exist as an environment variable. "+self.kernel.ENV)
+                end if
+            end if
+
+            checked = self.check_arg(arg_def, value)
+            if checked isa Error then return checked
+            result[arg_def.name] = checked
+        end if
+    end for
+    self.parameters = result
+    return result
+end function
+
+
+// Generate a usage/help string from a command's Args list.
+// Returns a formatted string listing all args with their types and descriptions.
+Argparse.help = function(command)
+    if command == null then return "No command provided."
+    arg_defs = self.load_args(command)
+    if len(arg_defs) == 0 then return "No arguments defined for this command."
+    lines = []
+    for arg_def in arg_defs
+        tag = "["+arg_def.type+"]"
+        req = ""
+        if arg_def.required then req = " (required)"
+        def_txt = ""
+        if arg_def.default != null then def_txt = " (default: "+str(arg_def.default)+")"
+        if arg_def.classID == "kwarg" or arg_def.classID == "sarg" then
+            alias_txt = ""
+            if arg_def.hasIndex("alias") and arg_def.alias != null then alias_txt = " / -"+arg_def.alias
+            lines.push("  --"+arg_def.name+alias_txt+" "+tag+req+def_txt+"  "+arg_def.description)
+        else if arg_def.classID == "arg" then
+            lines.push("  <"+arg_def.name+"> "+tag+req+def_txt+"  "+arg_def.description)
+        end if
+    end for
+    return lines.join(char(10))
+end function
+
+//Pull the command requirments IF it has any, then, validate them against the session's capabilities.
+// Take SSH for example. SSH requires a valid System with shell object. 
+// Take Scan. Scan requires a SYSTEM (type 2) Minimum
+// LS, CAT, CD, rq a Type 0 session (File) Minimum
+// touch, mkdir, useradd, deluser, require a type 1 (computer) MINIMUM 
+Argparse.validate_command_requirment = function(command,session)
+    if command == null then return Error.New("InputError","No command provided.","Argparse.validate_command_requirment")
+    if not command.hasIndex("requirements") then return true 
+    if not command.requirements.hasIndex("ClassValue") then return true 
+    if session == null then return Error.New("InputError","No session provided.","Argparse.validate_command_requirment")
+    if not session.ClassValue >= command.requirements.ClassValue then 
+        return Error.New("RequirementError","Session does not meet command requirements: "+session.ClassValue+" <= "+command.requirements.ClassValue,"Argparse.validate_command_requirment")
+    else 
+        return true
+    end if
+end function
+
+Argparse._debug = function(msg)
+    logger.debug(msg, "Argparse")
+    return 1 
+end function
+Argparse._warn = function(msg)
+    logger.warn(msg)
+end function

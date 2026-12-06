@@ -1,0 +1,10 @@
+system32
+
+For Session/System Handling,
+    Function for creating and using a session must be diffrent.
+
+    Add a session. then set as active using ID
+        - Due to ability to lan-swap computers, lan-ip can not be used for ID generation. 
+            + pull the int of the public ip and add the char value of computer name to it. 
+                Make the name a decimal value tho. 
+        

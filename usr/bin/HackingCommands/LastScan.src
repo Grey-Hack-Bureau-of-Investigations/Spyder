@@ -1,0 +1,19 @@
+// @ignore-file unresolved-reference
+LastScanCMD = {
+    "name": "last_scan",
+    "alias":"sls",
+    "description": "Displays the last scan results, allowing user to select a new one or review previous exploits",
+    "short_desc": "Shows the results of the last scan",
+    "args": [
+        Kwarg.New("no_select", "bool", "-n").Info("Wont Prompt the user for a exploit id"),
+        Kwarg.New("exploit_index","int", "-i").Info("Specifies the exploit index to select without showing everything"),
+        Kwarg.New("old_scans","bool","-o").Info("Show a list of old scan indexes instead of exploit scan results from last scan")
+    ]
+}
+LastScanCMD.__run__ = function(session,args)
+    if len(Cloud.Scans) == 0 then
+        return Error.New("IndexError","No scans available to display","LastScanCMD")
+    end if 
+
+    
+end function

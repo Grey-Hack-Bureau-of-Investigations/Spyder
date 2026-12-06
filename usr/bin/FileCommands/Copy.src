@@ -1,0 +1,44 @@
+CopyCMD = {"name":"copy","alias":"cp","category":"file"}
+    CopyCMD.args = [
+        Arg.New("source","path").Alias("-s").Info("The source file or directory to copy").Required,
+        Arg.New("destination","path").Alias("-d").Info("The destination path to copy the file or directory to").Required,
+        Arg.New("newname","string").Alias("-n").Info("Optional new name for the copied file or directory").Default(""),
+        ]
+    CopyCMD.short_desc = "Copy a file or directory."
+    CopyCMD.description = "Copies or renames a file or directory from the source path to the destination path. Using -e will extract files from a directory to the destination. <s>Using -rf or -rd will copy files or directories to random locations within the system.</s>"
+    CopyCMD.usage = "cp -s <source> -d <destination>"
+    CopyCMD.requirements = {"object":"file"}
+
+    //@returns string list of files in the specified directory
+    CopyCMD.__run__ = function(session, args)
+        //random = Random.init(Random.MaxValue)
+        output = ""
+        source_path = args.source
+        source_file = session.disk.grab_file(source_path)
+        if source_file isa Error then return source_file.trace("CMD:CP")
+        dest_path = args.destination
+        dest_file = session.disk.grab_file(dest_path)
+        // check if destination file exists
+        if dest_file isa Error then 
+            parent_dest = parent_path(dest_path)
+            dest_file = session.disk.grab_file(parent_dest)
+            if dest_file isa Error then return Error.New("PathError","Destination path does not exist","CMD:CP")
+            if not dest_file.is_folder then return Error.New("PathError","Destination path is not a folder","CMD:CP")
+            args.newname = child_name(dest_path)
+            dest_path = dest_file.path
+        end if
+        
+        if not dest_file.is_folder then return Error.New("PathError","Destination path is not a folder","CMD:CP")
+    
+        if args.newname.is_null or args.newname == "" then args.newname = source_file.name
+        
+        logger.debug("Copying "+source_file.path+" to "+dest_path + " - " + args.newname, "CopyCMD")
+
+        out = source_file.copy(dest_file.path,args.newname)
+        out_file_path = dest_file.path+"/"+args.newname
+        if out_file_path[-1] == "/" then out_file_path = out_file_path[0:-1] 
+        out_file = session.disk.grab_file(out_file_path)
+        if out isa Error then return out.trace("CMD:CP")
+        if out_file isa Error then return out_file.trace("CMD:CP")
+        return {"output":"copied "+source_file.name+" to "+out_file.path,"data":out_file.path}
+    end function

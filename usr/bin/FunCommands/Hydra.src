@@ -1,0 +1,14 @@
+//HydraCMD = {
+//    "name": "Hydra",
+//    "description": "Hydra is a network login cracker which supports many different services.",
+//    "usage": "Hydra [service] [options]",
+//    "short_desc": "login cracker and more",
+//    "requires": {"alot":true},
+//    "args": [
+//        Arg.New("service","string","s").Info("Service to target with Hydra").Required,
+//
+//    ]
+//}
+//HydraCMD.__run__ =function(kernel,args)
+//    return {"output": "Hydra command executed with service: " +args["service"],"data":null}
+//end function 

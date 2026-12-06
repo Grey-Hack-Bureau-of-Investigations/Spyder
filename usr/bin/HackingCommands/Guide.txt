@@ -1,0 +1,21 @@
+Hacking will be large File
+
+Discover:
+    Command for building database
+
+Scan: 
+    scan specified target port and ip
+    return list of exploits.
+
+    the sessions will NOT be created untill the exploit is selected. 
+
+    a special metaxploit.disk instance will be used before initalization to extract critical files such as,
+        - chatlog
+        - /etc/passwd       - critical
+        - credentials
+        - /var/log
+        - /etc/apt/sources
+        - bank and mail.txt - critical
+
+
+    eventualy a suggestion will be provided such as "Rshell","Social Engineer", 

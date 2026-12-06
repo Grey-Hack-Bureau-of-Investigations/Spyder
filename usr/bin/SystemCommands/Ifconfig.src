@@ -1,0 +1,59 @@
+IfconfigCMD = {"name":"ifconfig","alias":"ifc","category":"system"}
+    IfconfigCMD.args = [
+        Kwarg.New("device","string").Alias("d").Info("Specify a network device to view its configuration").Default("wlan0"),
+        Kwarg.New("ipaddress","ip").Alias("i").Info("Set a static IP address for the specified device").Default(""),
+        Kwarg.New("gateway","ip").Alias("g").Info("Set a static gateway for the specified device").Default("")
+    ]
+    IfconfigCMD.short_desc = "Display network interfaces."
+    IfconfigCMD.description = "Displays the network interfaces and their configurations on the system."
+    IfconfigCMD.usage = "ifconfig"
+    IfconfigCMD.requirements = {"ClassValue":1}
+    IfconfigCMD.password = false
+    //@returns string list of files in the specified directory
+    IfconfigCMD.__run__ = function(session,args)
+        
+        router = session.Computer.get_router 
+        if not router or router isa Error then return Error.New("NoRouter","Unable to locate router information.","ifconfig")
+        config = {
+            "type":session.Computer.active_net_card,
+            "ip":session.ip,
+            "lan":session.lan,
+            "gateway":session.Computer.gateway,
+            "essid":router.essid_name,
+            "bssid":router.bssid_name,
+        }
+        if args.ipaddress == "" then 
+            return {
+                "output":Utilities.table_print(
+                    {   
+                        "Public_IP":config.ip,
+                        "Network Interface":config.type,
+                        "Gateway":config.gateway,
+                        "Local_IP":config.lan,
+                        "ESSID":config.essid,
+                        "BSSID":config.bssid
+                    }
+                ),
+                "data":[config]
+            }
+        end if 
+        if args.ipaddress != "" and config.type != "ETHERNET" then return Error.New(59,"Static IP can only be set on ETHERNET connections.","ifconfig")
+        output = session.Computer.connect_ethernet(args.device,args.ipaddress,args.gateway)
+        if output isa Error then return output.trace("ifconfig")
+        config.ip = session.Computer.public_ip   
+        config.lan = session.Computer.local_ip
+        config.gateway = session.Computer.gateway
+
+        return {"output":Utilities.table_print(
+                    {
+                        "Public_IP":config.ip,
+                        "Network Interface":config.type,
+                        "Gateway":config.gateway,
+                        "Local_IP":config.lan,
+                        "ESSID":config.essid,
+                        "BSSID":config.bssid
+                    }
+                ),
+            "data":config
+        }
+    end function

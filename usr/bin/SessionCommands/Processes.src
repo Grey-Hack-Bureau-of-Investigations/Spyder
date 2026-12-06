@@ -1,0 +1,75 @@
+ProcessesCMD = {
+    "name":"processes",
+    "alias":"ps",
+    "description":"Displays the list of current processes",
+    "short_desc":"shows processes",
+    "usage":"ps",
+    "requires":{"ClassValue":1},
+    "args":[
+        Kwarg.New("all","bool","a").Description("Show all proccesses by the current user"),
+        Kwarg.New("user","string","u").Description("Show processes for a specific user"),
+        Kwarg.New("sort","string","s").Description("Sort processes by a specific field (pid | cpu | memory)")
+    ]
+    
+}
+ProcessesCMD.__run__ = function(session, args) 
+    if session.computer isa Error then
+        return session.computer.trace("PS-CMD")
+    end if  
+
+    to_print = ""
+    processes = session.Computer.procs
+    if len(processes.ps) == 0 then
+        return {"output":"No processes found","data":[]}
+    end if
+    to_print = "<"+Settings.OUTPUT.title+">" + processes.ps[0].indexes.join(" ").upper() + "\n"
+
+    procs = processes.ps
+
+    if args.sort != "" then 
+        idx = {}
+        //for p in procs 
+            if args.sort == "pid" then
+                idx = procs.sort("pid")
+                //idx[val(p.pid)] = p
+            else if args.sort == "cpu" then
+                idx = procs.sort("cpu")
+                //cpu = val(p.cpu[:-1])
+                //if idx.hasIndex(cpu) then 
+                //    idx[cpu+val("0."+len(idx))] = p
+                //else
+                //    idx[cpu] = p
+                //end if
+            else if args.sort == "memory" then
+                idx = procs.sort("mem")
+                //mem = val(p.mem[:-1])
+                //if idx.hasIndex(mem) then 
+                //    idx[mem+val("0."+len(idx))] = p
+                //else
+                //    idx[mem] = p
+                //end if
+            end if
+        //end for
+        procs = idx.values()
+        processes.ps = procs
+    end if 
+    color = "<"+Settings.OUTPUT.secondary+">"
+    for ps in processes.ps
+        ps.cpu = ps.cpu + "%"
+        ps.mem = ps.mem + "%"
+        if args.all then
+            if ps.user == session.user then
+                to_print += color + ps.values.join(" ") + "\n"
+            end if
+        else if args.user != ""then 
+            if ps.user == args.user then
+                to_print += color + ps.values.join(" ") + "\n"
+            end if
+        else 
+            to_print += color + ps.values.join(" ") + "\n"
+        end if
+    end for
+    to_print = format_columns(to_print)
+    return {"output":to_print,"data":processes.ps}
+
+end function

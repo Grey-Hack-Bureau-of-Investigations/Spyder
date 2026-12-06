@@ -1,0 +1,47 @@
+ui_settings_template = "
+[OBJECT]
+shell = #3EC953
+ftpshell = #139191
+computer = #C93EB5
+ftpcomputer = #ff0101
+file = #C9983E
+ftpfile = #ff9191
+partial = #fff101
+firewall = #7DD274
+password = #74ACD2
+settings = #C974D2
+trafficlight = #D29A74
+failed = #911313
+
+[PERM]
+unknown = #444
+observer = #404
+guest = #56e
+user = #e84
+root = #e43
+
+
+[LOGGER]
+info = #C7ECF7
+debug = #F7C7EC
+error = #F7D2C7
+
+[CLI]
+topline = #297804
+bottomline = #047853
+input = #04781A
+
+[FILES]
+folder = #fa1
+binary = #ff0
+file = #f0f
+code = #0f0
+symlink = #0ff
+log = #f90
+image = #f09
+
+[INPUTS] 
+shell = §
+computer = 〢
+file = :〰
+"

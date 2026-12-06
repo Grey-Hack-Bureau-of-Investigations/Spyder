@@ -1,0 +1,502 @@
+// @ignore-file unresolved-reference
+// for held objects
+SessionManager = {}
+SessionManager.FetchUUID = function(uuid)
+    if Cloud.Sessions.hasIndex(uuid) then return Cloud.Sessions[uuid]
+    return Error.New("IndexError","UUID not found in Sessions or Systems","SessionManager.FetchUUID")
+end function
+
+
+Sessions = {}
+Session = {
+    "classID": "Session",
+    "classType": "Session",
+    "ClassValue": 1,
+    "ERRORS": [],
+    "ENV": {},
+    "user_level":0,
+    "ip": null,
+    "lan": null,
+    "obj": null,
+    "name": "DISK",
+    "type": null,
+    "uuid": null,
+    "computer": false,
+    "Computer": false,
+    "Shell": false,
+    "shell": false,
+    "disk": null,
+    "user": null,
+    "dir": "/",
+    "commands": [],
+    "origin": null // Netsession or <string>:launch ,
+}
+
+// Session takes an initiated obj. 
+// Do not pass default objects to this function as it will cause issues.
+Sessions.New = function(obj,ip=null,lan=null, origin=null)
+    if not obj then return Error.New("InvalidArgument","Session Creation requires valid object","Session.New") 
+    if not obj isa Shell and not obj isa Computer  and not obj isa Disk then return Error.New("InvalidArgument","Session Creation requires a shell or computer object","Session.New") 
+    session = new Session
+    session.obj = obj
+    session.type = typeof(obj)
+    session.ClassType = "Session"
+    logger.debug("creating new session for: "+[session.type, ip, lan], "Sessions")
+    if session.type == "shell" then
+        session.ClassValue = 1.5 // Because its not launched some features wont work. rquirments should specify values present in this menu
+        if session.obj isa Shell then 
+            session.shell = obj.obj
+            session.Shell = obj
+        else 
+            session.shell = obj
+            session.Shell = Shell.New(obj)
+        end if
+        //@reminder need to fix the definition for computer to Computer so it doesnt confuse me. 
+        session.Computer = obj.Computer()
+        session.computer = session.Computer.obj
+        session.host_computer = obj.Computer.obj 
+        session.name = function; return session.host_computer.get_name; end function
+        session.disk = session.Computer.disk
+        session.user = session.Computer.disk.user
+        session.uuid = obj.bios_serial()
+        session.ip = function;return session.Computer.public_ip;end function
+        session.lan = function;return session.Computer.local_ip;end function
+    else if session.type == "computer" then
+        session.ClassValue = 1
+        session.Computer = obj
+        session.computer = obj.obj
+        session.host_computer = obj.obj
+        session.disk = obj.disk
+        session.name = function; return session.host_computer.get_name; end function
+        session.user = obj.disk.user
+        session.uuid = UuidGenerator(obj.name+obj.local_ip+obj.public_ip)
+        session.ip = function; return obj.public_ip; end function
+        session.lan = function; return obj.local_ip; end function
+    else if session.type == "file" or session.type == "disk" then
+        session.ClassValue = 0
+        session.obj = obj
+        session.disk = obj
+        session.user = obj.user
+        session.name = "DISK"
+        gen_string = ""
+        if obj.hasIndex("name") then gen_string = gen_string + obj.name 
+        gen_string= gen_string +(ip or 0) + (lan or (time^5)%3000)
+        session.uuid = UuidGenerator(gen_string)
+        session.ip = ip 
+        session.lan = lan
+    else
+        return Error.New("InvalidArgument","Unsupported object type: <u>"+session.type+"</u> for session creation","Session.New")
+    end if
+
+    if session.user == "root" then session.dir = "/root" else session.dir = "/home/"+session.user
+    if session.user == "root" then 
+        session.user_level = 3
+    else if session.user == "guest" then 
+        session.user_level = 1
+    else if session.user == "hobo" then 
+        session.user_level = 0
+    else 
+        session.user_level = 2
+    end if
+    session.ENV.DIR = session.dir
+    if session.user == "root" then session.ENV.HOME = "/root" else session.ENV.HOME = "/home/"+session.user
+    session.ENV.USER = session.user
+    session.ENV.IP = session.ip
+    session.ENV.LAN = session.lan
+    session.ENV.PC = session.name
+    session.home_dir = session.dir
+    session.origin = origin
+    session.id = len(Cloud.Sessions)
+    Sessions[session.uuid] = session
+    Cloud.Sessions[session.uuid] = session
+    logger.info("New Session Created: "+session.uuid + " " + session.ip + "@" + session.lan)
+    return session 
+end function
+
+
+Systems={}
+
+// For launched instances of Shell objects
+System = {
+    "classID": "System",
+    "ClassValue": 2,
+    "user_level":0,
+    "classType": "System",
+    "Libraries":    {
+        "aptclient":false,
+        "blockchain":false,
+        "crypto":false,
+        "metaxploit":false,
+        "smartAppliance":false,
+        "trafficNet":false
+        //aptClient or blockchain or crypto or metaxploit or smartAppliance or trafficNet o
+    },
+    "Services": {
+        "http": false,
+        "ftp": false,
+        "smtp": false,
+        "ssh": false,
+        "repository": false,
+        "rshell": false
+    },
+    "Errors": [],
+    "LocalNetwork": {},
+    "Shell": null,
+    "Computer": null ,
+    "shell": null,
+    "computer": null,
+    "disk": null,
+    "type": "shell",
+    "status": "PENDING",
+    "dir": null,
+    "local_router": null,
+    "home_dir": null,
+    "user": null,
+    "Network":null,
+    "uuid": null,
+    "AptClient":"",
+    "MetaLibs": {},
+    "ENV": {}
+}
+    System.host_computer = function
+        if not self.shell then self.shell = get_shell
+        return host_computer(self.shell)
+    end function
+    System.ip = function; return self.host_computer.public_ip; end function
+    System.lan = function; return self.host_computer.local_ip; end function
+    System.import = function(custom_shell,custom_level=2,Libs=null,Apt=null)
+        sys = new System
+        if not (custom_shell isa Shell) or not custom_shell.hasIndex("shell") then return Error.New("ProgramError","Shell provided was not initialized as a Custom shell object","System.import")
+        sys.Shell = custom_shell
+        sys.ClassType = "System"
+        sys.ClassValue = custom_level
+        sys.source = "unset"
+        sys.SHELL = sys.Shell
+        sys.shell = custom_shell.shell
+        sys.Computer = custom_shell.Computer
+        sys.COMPUTER = @sys.Computer
+        sys.name = @sys.Computer.name
+        sys.computer = sys.host_computer
+        sys.name = function; return sys.computer.get_name; end function
+        sys.disk = function; return self.Computer.disk; end function
+        sys.user = function; return self.disk.user; end function
+        sys.local_router = null 
+        sys.uuid = sys.Shell.uuid
+        if not sys.uuid or not sys.user then
+            return Error.New("InvalidSession","System registration requires a UUID and user","System.import")
+        end if
+        if sys.user == "root" then sys.dir ="/root" else sys.dir = "/home/"+sys.user
+        sys.home_dir = sys.dir
+        sys.AptClient = function; return Error.New("ManualAction","This function is not yet automatic and requires manual intervetion somehow.","System.AptClient");end function
+        sys.Active = true
+        if sys.user == "root" then 
+        sys.user_level = 3
+        else if sys.user == "guest" then 
+            sys.user_level = 1
+        else if sys.user == "hobo" then 
+            sys.user_level = 0
+        else 
+            sys.user_level = 2
+        end if
+        sys.launched = false
+        sys.MetaLibs = {}
+        sys.Libraries = {}
+        for name in System.Libraries.indexes
+            sys.Libraries[name] = System.Libraries[name]
+        end for
+        if Libs != null then
+            for name in Libs.indexes
+                sys.Libraries[name] = Libs[name]
+            end for
+        end if
+        if Apt != null then sys.AptClient = Apt
+        sys.AptClient = sys.Create_AptClient
+
+        sys.ENV = {
+            "DIR" : sys.dir,
+            "HOME" : sys.home_dir,
+            "USER" : sys.user,
+            "IP" : sys.ip,
+            "LAN" : sys.lan,
+            "PC" : sys.Computer.get_name
+        }
+        sys.status = "Ready"
+        sys.Remote_Code_Execution = new System.Remote_Code_Execution
+        sys.Remote_Code_Execution.parent = sys
+        sys.id = len(Cloud.Sessions)
+        Cloud.Sessions[sys.uuid] = sys
+        Cloud.ActiveSystem = sys
+        logger.info("New System Created: "+sys.uuid + " " + sys.ip + "@" + sys.lan)
+        return sys
+    end function
+
+    // System Loader for apt_get, metaxploit, crypto, etc
+    // will return that libs map_storage not the actual lib. 
+    System.LoadLibrary=function(path_lib: string): map|false 
+        import = include_lib(path_lib)
+        if import== null then return false
+        type= typeof(import)
+        type = type.replace("Lib","").lower 
+        if self.Libraries.hasIndex(type) then 
+            
+            lib = {"classID":"lib", "lib":import,"source_shell":get_shell, "path": path_lib, "name": type, "version": null, "source": "system"}
+            lib.ss = get_shell
+            lib.hc = lib.ss.host_computer
+            lib.ip = function; return self.hc.public_ip; end function
+            lib.lan = function; return self.hc.local_ip; end function
+            
+            logger.info("Loaded " + type + " from "+ path_lib)
+            self.Libraries[type] = lib
+            self.Update_Cloud
+            return lib 
+        else 
+            return false 
+        end if
+    end function
+
+    System.LoadService = function(path_lib,service)
+        import = include_lib(path_lib)
+        if import== null then return false
+        type = typeof(import)
+        if type != "service" then return false 
+        logger.debug("Attempting to load service: " + service,"System")
+        if self.Services.hasIndex(service) then 
+            lib = {"classID":"service", "lib":import,"source_shell":get_shell, "path": path_lib, "name": service, "version": null, "source": "system"}
+            lib.ss = get_shell
+            lib.hc = lib.ss.host_computer
+            lib.ip = function; return self.hc.public_ip; end function
+            lib.lan = function; return self.hc.local_ip; end function
+            logger.info("Loaded " + service + " from "+ path_lib)
+            self.Services[service] = lib
+            self.Update_Cloud
+            return lib 
+        else 
+            return false 
+        end if
+    end function
+    
+    System.Importcritical = function 
+        if not self.local_router then 
+            self.local_router = get_router
+        end if
+        self.user = active_user
+        if not self.Libraries.metaxploit then 
+            m = self.disk.find_file("metaxploit.so",1)
+            if m isa Error or not m then logger.info("failed to find metaxploit library") else self.LoadLibrary(m.path)
+        end if
+        if not self.Libraries.crypto then 
+            c = self.disk.find_file("crypto.so",1)
+            if c isa Error or not c then logger.info("failed to find crypto library") else self.LoadLibrary(c.path)
+        end if
+        if not self.Libraries.aptclient then 
+            a = self.disk.find_file("aptclient.so",1)
+            if a isa Error or not a then 
+                logger.info("failed to find aptclient library")  
+            else
+                if self.LoadLibrary(a.path) then
+                    self.Create_AptClient(a.path)
+                end if 
+            end if
+        end if
+
+        for service in ["http","ftp","smtp","ssh","repository","rshell"]
+            if self.Services.hasIndex(service) then
+                c = self.disk.find_file("lib"+service,1)
+                if c isa Error or not c then
+                    logger.debug("Failed to find service: " + service,"System")
+                    self.Services[service] = false
+                else
+                    self.LoadService(c.path, service)
+                end if
+            end if
+        end for
+    end function
+
+    //@define a fall back method to import meta libraries if they are not already loaded
+    //@example usage: System.ImportMetaLibs() will attempt to load all meta libraries that are not yet loaded into the system.
+    System.ImportMetaLibs = function(metaxploit=null)
+        if metaxploit == null then metaxploit = self.Libraries.metaxploit 
+        if metaxploit == false then 
+            logger.warn("Metaxploit library not found")
+            m = self.disk.find_file("metaxploit.so",1)
+            if m isa Error or not m then logger.info("failed to find metaxploit library") else m = self.LoadLibrary(m.path)
+            if m isa Error or not m then 
+                return {} 
+            else 
+                metaxploit = m
+                self.Libraries.metaxploit = m
+            end if 
+        end if 
+        if metaxploit.ip != self.ip then exit("metaxploit.so can not load local libraries from a different IP")
+        logger.info("Loading Libs for MetaLib")
+        possible_libs = self.disk.possible_libs
+        if len(possible_libs) < 2 then 
+            for lib in ValidLibNames
+                p = "/lib/"+lib
+                if not possible_libs.hasIndex(p) then
+                    possible_libs.push(p)
+                end if
+            end for
+        end if 
+
+        for lib in possible_libs
+            if not self.MetaLibs.hasIndex(lib) then
+                metaLib = load(metaxploit.lib,lib)
+                if metaLib == null or metaLib isa string then continue
+                xr = NewMetaLib(metaxploit,metaLib,self,lib)
+                if metaLib != null then 
+                    self.MetaLibs[lib]=xr
+                    logger.info("Imported " + lib_name(metaLib) + " from "+lib)
+                else 
+                    logger.debug("Failed to import " + lib, "System")
+                end if
+            end if
+        end for
+        return self.MetaLibs
+    end function
+    System.Update_Cloud = function
+        if not self.uuid or not self.user then return false
+        Cloud.Sessions[self.uuid] = self
+        return true 
+    end function
+    System.Create_AptClient = function(path_lib=null)
+        if self.AptClient != null and not self.AptClient isa Error and not self.AptClient then return self.AptClient
+        apt_client = new AptClient
+        if path_lib != null and self.AptClient isa Error and not self.AptClient then
+            System.LoadLibrary(path_lib)
+        end if
+        apt_client.__init__(self)
+        self.AptClient = apt_client
+        return apt_client
+    end function
+    System.ImportNetwork = function
+        router = get_router
+        if router == null then logger.error("Failed to get router")
+        r= Router.New(router,true,router.local_ip)
+        Network = r.deep_scan(router,get_shell)
+        if Network == null then logger.error("Failed to import network")
+        get_custom_object.__network__ = Network
+        get_custom_object.__router__ = r
+
+    end function
+
+    System.Prepare_RCE = function(auto=true)
+        rce = new System.Remote_Code_Execution
+        rce.parent = self
+        rce.temp_files = []
+        rce.__init__(auto)
+        return rce
+    end function
+
+    //@untested 
+    System.Remote_Code_Execution = {
+        "source_folder":null,
+        "source_file":null,
+        "temp_folder":null,
+        "_init_":false,
+        "temp_files":[],
+        "overwrite_source_file":false,
+        "parent":null
+        }
+    
+    System.Remote_Code_Execution.__init__ = function(auto=true)
+        if auto then
+            computer = self.parent.Computer
+            self.temp_folder = computer.temp_folder(null)
+            self.temp_file = computer.temp_file(self.temp_folder.path)
+        end if 
+        self._init_ = true
+        return self 
+    end function
+    System.Remote_Code_Execution.execute = function(exe: string)
+        if not self._init_ then self.__init__(true)
+        if self.temp_file.type != "code" then
+            on = self.temp_file.name 
+            err = self.temp_file.rename(on + ".src")
+            if err isa Error then return err.trace("system.rce.execute")
+        end if 
+        err= self.temp_file.set_content(exe)
+        if err isa Error then return err.trace("system.rce.execute")
+        bld = self.parent.Shell.build(self.temp_file.path, self.temp_folder.path)
+        if bld isa Error then return bld.trace("system.rce.execute")
+        error = self.parent.Shell.launch(self.temp_file.path.replace(".src",""))
+        if error isa Error then return error.trace("system.rce.execute")
+        del = self.parent.Computer.silent_remove(self.temp_file.path)
+        if del isa Error then return del.trace("system.rce.execute")
+        return "Remote code executed successfully."
+
+    end function
+
+    // pass the self of system into gco.__load__ then in rce run get_custom_object.__load__ 
+    System.Initate = function
+        // metalib loader
+        logger.debug("currently Loaded: " + self.MetaLibs.indexes, "System")
+        //rce_code = #inject "SessionInitiate.src"
+        random = UuidGenerator(hash(current_date),self.uuid,5)
+        logger.debug("Random UUID generated for session initiation: " + random, "System")
+        get_custom_object[random] = {}
+        get_custom_object[random].System = self
+        get_custom_object.__network__ = {}
+        error = self.Shell.rce("
+        get_custom_object["""+random+"""].System.Importcritical()
+        get_custom_object["""+random+"""].System.ImportMetaLibs()
+        get_custom_object["""+random+"""].System.ImportNetwork()")
+
+        if error isa Error then return error.trace("system.initate")
+    
+        if get_custom_object.hasIndex(random) then 
+            self = get_custom_object[random].System
+            //self.MetaLibs = get_custom_object[random].System.MetaLibs
+            remove(get_custom_object,random)
+        end if
+
+        if get_custom_object.hasIndex("__network__") then 
+            self.Network = get_custom_object.__network__
+            remove(get_custom_object,"__network__")
+        else 
+            self.Network = false 
+        end if
+        if get_custom_object.hasIndex("__router__") then 
+            self.Router = get_custom_object.__router__
+            remove(get_custom_object,"__router__")
+        else 
+            self.Router = false 
+        end if
+        return "System initiated successfully."
+    end function
+
+    System.ReloadMetaLibs = function
+
+        random = UuidGenerator(hash(current_date),self.uuid,5)
+        logger.debug("Random UUID generated for meta lib reload: " + random, "System")
+        get_custom_object[random] = {}
+        get_custom_object[random].System = self
+        self.MetaLibs = {}
+        error = self.Shell.rce("get_custom_object["""+random+"""].System.ImportMetaLibs(get_custom_object["""+random+"""].System.Libraries.metaxploit)")
+        if error isa Error then return error.trace("system.reload")
+    
+        if get_custom_object.hasIndex(random) then 
+            self = get_custom_object[random].System
+            //self.MetaLibs = get_custom_object[random].System.MetaLibs
+            remove(get_custom_object,random)
+        end if
+        logger.debug(Utilities.pretty_print(self.MetaLibs, 2), "System")
+        return "System reloaded successfully."
+    end function
+
+    System.ReloadLibs = function
+        random = UuidGenerator(hash(current_date),self.uuid,5)
+        logger.debug("Random UUID generated for library reload: " + random, "System")
+        get_custom_object[random] = {}
+        get_custom_object[random].System = self
+        self.MetaLibs = {}
+        error = self.Shell.rce("get_custom_object["""+random+"""].System.Importcritical()")
+        if error isa Error then return error.trace("system.reload")
+    
+        if get_custom_object.hasIndex(random) then 
+            self = get_custom_object[random].System
+            //self.MetaLibs = get_custom_object[random].System.MetaLibs
+            remove(get_custom_object,random)
+        end if
+        return "System reloaded successfully."
+    end function

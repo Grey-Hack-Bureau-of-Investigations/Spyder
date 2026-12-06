@@ -1,0 +1,104 @@
+Utilities = {}
+Utilities.Config = {
+    "pretty_print":{
+        "max_depth": 5, // how deep to go into nested objects
+        "max_length": 80, // max length of strings to print
+        "indent": "  ", // indentation for nested objects
+    },
+    "table_print": {
+        "max_column_width": 20, // max width of each column
+        "padding": 2, // spaces between columns
+        "max_row_len": 80, // max length of a row before ... is added
+    }
+}
+Utilities.pretty_print = function(input,depth=0)
+    to_out = ""
+    if depth > self.Config.pretty_print.max_depth then 
+        return "..."
+    end if
+
+    if typeof(@input) == "function" then 
+        return  @input
+    else if input isa string then 
+        if input.len > self.Config.pretty_print.max_length then 
+            return input[:self.Config.pretty_print.max_length] + "[.. " + (input.len - self.Config.pretty_print.max_length) + " more]"
+        else 
+            return input
+        end if
+    else if input isa map then 
+        to_out = self.Config.pretty_print.indent*depth + "{\n"
+        to_join = []
+        for x in input
+            key = x.key
+            if key == "__isa" then continue 
+            val_offset = 0 
+            
+            type = "<sub>("
+            if typeof(@x.value) == null then 
+                type = type + "null)</sub>"
+            else 
+                type = type + typeof(@x.value) + ")</sub>"
+            end if 
+            to_join.push(self.Config.pretty_print.indent*(depth+1) + key +" "+ type+" : " + self.pretty_print(@x.value,depth+1)) 
+        end for 
+        to_out = to_out + to_join.join(",\n") + "\n" + self.Config.pretty_print.indent*depth + "}"
+        return to_out
+    else if input isa list then 
+        complex = false
+        if len(input) > 7 then 
+            complex = true
+            to_out =  "[\n"
+            for item in input
+                to_out = to_out + self.pretty_print(item,depth+1)+",\n"
+            end for 
+            to_out = to_out + self.Config.pretty_print.indent*depth + "]\n"
+        else 
+            to_out = "["
+            out_puts = []
+            for item in input
+                if item isa map then complex = true
+                out_puts.push("<sub>("+typeof(@item)+")</sub> " + self.pretty_print(item,depth))
+            end for
+
+            if complex then 
+                to_out = to_out + "\n" + self.Config.pretty_print.indent*(depth) + 
+                out_puts.join(",\n"+self.Config.pretty_print.indent*(depth)) + "\n" + 
+                self.Config.pretty_print.indent*depth + "]"
+            else 
+                to_out = to_out + out_puts.join(", ") + "]"
+            end if
+            return to_out
+        end if 
+    else if input isa number then 
+        return str(input)
+    else if input == null then 
+        return  "null"
+    end if 
+end function
+Utilities.bracet_print = function(input)
+    return "{" + input + "}"
+end function
+Utilities.par_print = function(input)
+    return "(" + input + ")"
+end function
+// to keep this easy only supports maps
+Utilities.table_print = function(input, sep="-",key_color=null,value_color=null)
+    max_col_width = self.Config.table_print.max_column_width
+    max_key = 0
+    max_row = 0 
+    if key_color == null then key_color = "<"+Settings.OUTPUT.feild+">" else key_color = "<"+key_color+">"
+    if value_color == null then value_color = "<"+Settings.OUTPUT.data+">" else value_color = "<"+value_color+">"
+    for x in input.indexes
+        if len(x) > max_key then max_key = len(x) 
+    end for
+    for x in input.values
+        str_x = str(x)
+        if len(str_x) > max_row then max_row = len(str_x) 
+    end for 
+    to_out = ""
+    for r in input
+        padding = " " * (max_key - len(r.key) + self.Config.table_print.padding)
+        to_out = to_out + key_color+r.key + padding + sep + " " + value_color + str(@r.value)[0:self.Config.table_print.max_row_len] + "\n"
+    end for
+    return to_out
+end function

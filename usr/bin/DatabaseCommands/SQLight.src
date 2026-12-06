@@ -1,0 +1,76 @@
+// @ignore-file unresolved-reference
+SqlLightCMD = {
+    "name":"sqlight",
+    "description":"Browse the kernel database and display stored records.",
+    "short_desc":"Browse databases, tables, and records.",
+    "usage":"sqlight [database [table]] [--columns name,other] [--ids] [--limit 20]",
+    "alias":"sql",
+    "args":[
+        Arg.New("database","string","d").Info("Database to browse. Omit to list databases.").Default(""),
+        Arg.New("table","string","t").Info("Table to display. Omit to list tables.").Default(""),
+        Kwarg.New("columns","string","c").Info("Comma-separated column names.").Default(""),
+        Kwarg.New("ids","bool","i").Info("Include record IDs.").Default(false),
+        Kwarg.New("limit","int","l").Info("Maximum rows to display. Use 0 for all rows.").Default("20")
+    ]
+}
+
+SqlLightCMD.__run__ = function(session,args)
+    if args.limit < 0 then return Error.New("InvalidArgument","Limit must be zero or greater.","sqlight")
+    if args.table == "" and args.columns != "" then return Error.New("InvalidArgument","Select a table to filter columns.","sqlight")
+
+    db = Kernel.Database
+    if not db then return Error.New("DatabaseUnavailable","The kernel database is unavailable.","sqlight")
+    if args.database == "" then
+        names = db.list_databases()
+        output = []
+        for name in names
+            output.push("<"+Settings.OUTPUT.primary+">"+db.display_value(name, 120))
+        end for
+        if len(output) == 0 then output.push("No databases found.")
+        return {"output":output.join(char(10)), "data":names}
+    end if
+
+    if args.table == "" then
+        tables = db.list_tables(args.database)
+        if tables isa Error then return tables.trace("sqlight")
+        output = []
+        for table in tables
+            output.push("<"+Settings.OUTPUT.primary+">"+db.display_value(table, 120) + " (" + str(db.count(args.database, table)) + " records)")
+        end for
+        if len(output) == 0 then output.push("No tables found.")
+        return {"output":output.join(char(10)), "data":tables}
+    end if
+
+    schema = db.get_columns(args.database, args.table)
+    if schema isa Error then return schema.trace("sqlight")
+    if len(schema) == 0 then return SqlLightCMD.display_legacy(db, args)
+
+    columns = null
+    if args.columns != "" then
+        columns = []
+        for column in args.columns.split(",")
+            columns.push(column.trim)
+        end for
+    end if
+    output = db.format_table(args.database, args.table, columns, args.ids, 40, args.limit)
+    if output isa Error then return output.trace("sqlight")
+    return {"output":output}
+end function
+
+SqlLightCMD.display_legacy = function(db,args)
+    if args.columns != "" then return Error.New("InvalidArgument","Column selection requires a table with named columns.","sqlight")
+    rows = db.fetch_records(args.database, args.table)
+    if rows isa Error then return rows.trace("sqlight")
+    output = ["<"+Settings.OUTPUT.primary+">Database: "+db.display_value(args.database, 120)]
+    output.push("<"+Settings.OUTPUT.secondary+">Table: " +db.display_value(args.table, 120))
+    shown = 0
+    for id in rows.indexes
+        if args.limit > 0 and shown >= args.limit then break
+        line = db.display_value(rows[id], 120)
+        if args.ids then line = db.display_value(id, 120) + " | " + line
+        output.push("<"+Settings.OUTPUT.data+">"+line)
+        shown = shown + 1
+    end for
+    output.push(str(shown) + " of " + str(len(rows.indexes)) + " record(s)")
+    return {"output":output.join(char(10))}
+end function
