@@ -7,3 +7,10 @@
 </details>
 
 
+<details>
+<summary>Update 0.2.5</summary>
+fixed local and remote scanning when providing lan ips instead of a public/local router for services not being port fowarded 
+
+- brute -u now stores brute forced passwords in credentials / cracked as public@user | password
+
+</details>

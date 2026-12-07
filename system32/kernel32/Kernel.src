@@ -117,10 +117,12 @@ if not globals.hasIndex("Kernel") or globals["Kernel"] == null then
         // load settings and configs
         Kernel._debug("Booting...")
         // temp until a spec 
+        
         data = Toml.New(current_path+"/.cli.cfg")
+
         Kernel.SettingPath = current_path+"/.cli.cfg"
-        if data.data isa Error then 
-            logger.critical("Failed to load config file: " + data.Error.msg)
+        if data isa Error then 
+            logger.critical("Failed to load config file: " + data.msg)
         else 
             Settings.__load__(data.data)
             Kernel._debug("Config file loaded successfully.")

@@ -371,8 +371,17 @@ System = {
     end function
     System.ImportNetwork = function
         router = get_router
-        if router == null then logger.error("Failed to get router")
+        if router == null or router isa string then
+            get_custom_object.__network__ = false
+            get_custom_object.__router__ = false
+            return Error.New("RouterError","Failed to get router","System.ImportNetwork")
+        end if
         r= Router.New(router,true,router.local_ip)
+        if r isa Error then
+            get_custom_object.__network__ = false
+            get_custom_object.__router__ = false
+            return r
+        end if
         Network = r.deep_scan(router,get_shell)
         if Network == null then logger.error("Failed to import network")
         get_custom_object.__network__ = Network

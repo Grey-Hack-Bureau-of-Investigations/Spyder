@@ -200,18 +200,27 @@ Router.deep_scan = function(router,shell=null)
 
     deep_scan = {}
     
-    to_scan = router.devices_lan_ip
+    self.devices = {}
+    visited_routers = {}
     routers = [router]
     scanned_devices = []
     while len(routers)>0
         router= routers.pull() // 192.168.x.x 
         
-        if deep_scan.hasIndex(router.local_ip) == false then deep_scan[router.local_ip] = []
+        if visited_routers.hasIndex(router.local_ip) then continue
+        visited_routers[router.local_ip] = true
+        if not deep_scan.hasIndex(router.local_ip) then deep_scan[router.local_ip] = []
+        if not self.devices.hasIndex(router.local_ip) then
+            self.devices[router.local_ip] = {"used_ports":{}, "lan":router.local_ip, "type":typeof(router), "router":router, "gateway":null}
+        end if
+        if typeof(router) == "router" then self.devices[router.local_ip]["kernel_version"] = router.kernel_version
 
         for device in router.devices_lan_ip
             logger.debug("Scanning device: " + device + " on router: " + router.local_ip, "Router")
 
-            if scanned_devices.indexOf(device) != null then continue // self.devices{device} exists
+            if device == null or device == router.local_ip then continue
+            if self.devices.hasIndex(device) then continue
+            if scanned_devices.indexOf(device) != null then continue
             type = "computer"
             // Identify the type of device (computer, switch, router)
                 res = get_switch(device)
@@ -227,9 +236,7 @@ Router.deep_scan = function(router,shell=null)
             ports = device_ports(router, device) 
             data ={"used_ports": {}, "lan":device, "type":type,"router":router,"gateway":router.local_ip}
             self.devices[device] = data 
-            if res == null then
-                deep_scan[data.gateway].push(device)
-            end if
+            deep_scan[data.gateway].push(device)
             logger.debug("DEEPSCAN: Mapping device ports for: " + device, "Router")
             if ports isa string then 
                 self.devices[device]["used_ports"]["?"] ={

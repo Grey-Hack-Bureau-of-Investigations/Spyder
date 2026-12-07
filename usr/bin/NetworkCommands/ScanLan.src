@@ -23,103 +23,116 @@ ScanLan_CMD.__run__ = function(system,args)
     tree = args.tree
     if not system isa System then return Error.New("SystemError","Invalid system object","Lmap")
 
-    if system.ip == Kernel.ENV.IP then 
-        r =  Router.New(get_router.local_ip,true,get_router.local_ip)
-        s = r.deep_scan(get_router(get_router.local_ip))
-
-    else if system.Network == false or system.Network == null or not system.local_router then 
-        get_custom_object[system.uuid] = {"System": system}
-        get_custom_object.__network__ = {}
-        rce = system.Shell.rce("get_custom_object["""+system.uuid +"""].System.ImportNetwork")
-
-        if rce isa Error then return rce.trace("system.scanlan")
-        if not get_custom_object.hasIndex(system.uuid) then 
-            return Error.New("ImportError","Failed to import the network","Lmap")
-        end if
-        s = get_custom_object.__network__
-        r = get_custom_object.__router__
-
-        if s isa Error then return s.trace("system.scanlan") 
-        if s == false then 
-            return Error.New("ImportError","Failed to import the network","Lmap")
-        end if
-        if r isa Error then return r.trace("system.scanlan") 
-        if r == false then 
-            return Error.New("ImportError","Failed to import the router","Lmap")
-        end if
-    else if system.local_router then 
-        if not system.local_router then 
-            return Error.New("RouterError","No local router found","Lmap")
-        end if
-        r = Router.New(system.local_router,true,system.local_router.local_ip)
-        s = r.deep_scan(system.local_router)
-    else 
-        return Error.New("NetworkError","Unable to determine system network configuration","Lmap")
+    // Use the existing collected snapshot for non-local systems.
+    if system.uuid == Kernel.System.uuid then
+        modem = get_router
+        if modem == null or modem isa string then return Error.New("RouterError","No local router found","Lmap")
+        r = Router.New(modem,true,modem.local_ip)
+        if r isa Error then return r
+        s = r.deep_scan(modem)
+    else
+        s = system.Network
+        if not system.hasIndex("Router") then return Error.New("NetworkError","No collected network snapshot","Lmap")
+        r = system.Router
     end if
-    
+    if not s isa map then return Error.New("NetworkError","No collected network snapshot","Lmap")
+    if not r isa map then return Error.New("RouterError","No collected router data","Lmap")
+    if not r.hasIndex("devices") then return Error.New("NetworkError","Missing device registry","Lmap")
+
     output = ""
-    flow = ""
-    if not tree then 
+    devices = r.devices
+    if not tree then
         for router in s.indexes
-            logger.debug("Scanning router: " + router, "ScanLan_CMD")
-
-            title = str("Router: " + router).boxify(3,"<"+ Settings.OUTPUT.title + ">")+char(10)
-
-            port_header = "<" + Settings.OUTPUT.primary + ">║ LAN ║ PORT ║ SERVICE ║ VERSION ║ STATUS ║"
-
-            device = r.devices[router]
-            ports = ""
-            ports = "<"+ Settings.OUTPUT.secondary + ">╠ " + router +  " ║ 0 ║ router ║ "+device.router.kernel_version + " ║ open ╢"
-            for port in device.used_ports.indexes
-                po = device.used_ports[port]
-                ports = ports +"\n<"+ Settings.OUTPUT.secondary + ">╠ " + po.values[:-1].join(" ║ ") + " ╢"
-            end for 
-            
+            title = str("Router: " + router).boxify(3,"<"+Settings.OUTPUT.title+">")+char(10)
+            port_header = "<"+Settings.OUTPUT.primary+">║ LAN ║ PORT ║ SERVICE ║ VERSION ║ STATUS ║"
+            rows = [port_header]
+            members = [router]
             for d in s[router]
-                device = r.devices[d]
-                for po in device.used_ports.indexes
-                    po = device.used_ports[po]
-                    ports = ports +"\n<"+ Settings.OUTPUT.secondary + ">╠ " + po.values[:-1].join(" ║ ") + " ╢"
+                if members.indexOf(d) == null then members.push(d)
+            end for
+            for ip in members
+                if not devices.hasIndex(ip) then continue
+                device = devices[ip]
+                if device.hasIndex("kernel_version") then
+                    rows.push("<"+Settings.OUTPUT.secondary+">╠ "+ip+" ║ 0 ║ router ║ "+device.kernel_version+" ║ open ╢")
+                end if
+                for key in device.used_ports.indexes
+                    po = device.used_ports[key]
+                    if not po isa map then continue
+                    rows.push("<"+Settings.OUTPUT.secondary+">╠ "+ip+" ║ "+po.port_number+" ║ "+po.service+" ║ "+po.version+" ║ "+po.status+" ╢")
                 end for
             end for
-            output = output + title + format_columns(port_header + char(10) + ports) + char(10)
+            output = output+title+format_columns(rows.join(char(10)))+char(10)
         end for
     else
-        return Error.New("MemoryError","This Feature is temporarily disabled due to a memory issue","Lmap")
-        flow = ""
-        BuildTree = function(ip, prefix)
-            tree = ""
-            logger.debug("Building tree for IP: " + ip, "ScanLan_CMD")
-            device = r.devices[ip]
+        output = ScanLan_CMD.RenderTree(s,devices)
+    end if
+    return {"output":output,"data":devices}
+end function
 
-            if prefix == "" then
-                tree = tree + "▷" + ip + " router " + device.router.kernel_version + char(10)
-            else
-                tree = tree + prefix + "┗ " + ip  + char(10)
-            end if
-
-            for port in device.used_ports.indexes
-                po = device.used_ports[port]
-                tree = tree + prefix + "  ╰ " + po.values[1:-1].join(" ") + char(10)
-            end for
-
-            if s.hasIndex(ip) then 
-                for child in s[ip]
-                    logger.debug("Adding child to tree: " + child, "ScanLan_CMD")
-                    tree = tree + BuildTree(child, prefix + " ")
-                end for
-            end if 
-
-            return tree
-        end function
-
-        for router in s.indexes
-            flow = flow + BuildTree(router, "")
-            flow = flow + char(10)
+// Iterative renderer: no recursive closure, no native network calls.
+ScanLan_CMD.RenderTree = function(topology,devices)
+    lines = ["<"+Settings.OUTPUT.title+"><b>Local Network Tree</b>"]
+    children = {}
+    for parent in topology.indexes
+        for child in topology[parent]
+            children[child] = true
         end for
-    end if 
-     //# Runtime Error: Key Not Found: '192.168.0.2' not found in map [NetworkCommands.src line 84]
-
-
-    return {"output":output+char(10)+ flow, "data": r.devices}
-end function 
+    end for
+    roots = []
+    for ip in topology.indexes
+        if not children.hasIndex(ip) then roots.push(ip)
+    end for
+    // Include disconnected components and graphs with no natural root.
+    for ip in topology.indexes
+        if roots.indexOf(ip) == null then roots.push(ip)
+    end for
+    visited = {}
+    for root in roots
+        if visited.hasIndex(root) then continue
+        stack = [{"ip":root,"prefix":"","branch":"","tail":""}]
+        while len(stack)>0
+            item = stack.pop()
+            ip = item.ip
+            prefix = item.prefix
+            line = "<"+Settings.OUTPUT.secondary+">"+prefix+item.branch+"<"+Settings.OUTPUT.primary+"><b>"+ip+"</b>"
+            if visited.hasIndex(ip) then
+                lines.push(line+" <#94A3B8>[already shown]")
+                continue
+            end if
+            visited[ip] = true
+            next_prefix = prefix+item.tail
+            if devices.hasIndex(ip) then
+                d = devices[ip]
+                line = line+" <#F59E0B>"+d.type
+                if d.hasIndex("kernel_version") then line = line+" <#94A3B8>"+d.kernel_version
+                lines.push(line)
+                ports = d.used_ports
+                for key in ports.indexes
+                    p = ports[key]
+                    if not p isa map then continue
+                    status_color = "#94A3B8"
+                    if p.status == "open" then status_color = "#00FF66"
+                    if p.status == "closed" or p.status == "blocked" then status_color = "#FF5555"
+                    lines.push("<"+Settings.OUTPUT.secondary+">"+next_prefix+"   ╰─ <"+Settings.OUTPUT.primary+">"+p.port_number+" "+p.service+" <#94A3B8>"+p.version+" <"+status_color+">"+upper(p.status))
+                end for
+            else
+                lines.push(line+" <#94A3B8>[metadata unavailable]")
+            end if
+            if not topology.hasIndex(ip) then continue
+            nodes = topology[ip]
+            i = len(nodes)-1
+            while i >= 0
+                branch = "├── "
+                tail = "│   "
+                if i == len(nodes)-1 then
+                    branch = "└── "
+                    tail = "    "
+                end if
+                stack.push({"ip":nodes[i],"prefix":next_prefix,"branch":branch,"tail":tail})
+                i = i-1
+            end while
+        end while
+    end for
+    return lines.join(char(10))
+end function
