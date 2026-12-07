@@ -1,3 +1,4 @@
+// @ignore-file unresolved-reference
 Settings = {}
 Settings.__load__ = function(data)
     for cat in data 
@@ -40,6 +41,7 @@ Settings.ENCRYPTION.encrypted_ssh_proxys = false
 
 //[OBJECT]
 Settings.OBJECT = {}
+Settings.OBJECT.rshell = "#3EC900"
 Settings.OBJECT.shell = "#3EC953"
 Settings.OBJECT.ftpshell = "#139191"
 Settings.OBJECT.computer = "#C93EB5"
@@ -107,6 +109,7 @@ Settings.FILES.image = "#f09"
 
 //[INPUTS] 
 Settings.INPUTS = {}
+Settings.INPUTS.rshell = "~〉"
 Settings.INPUTS.shell = "〉"
 Settings.INPUTS.computer = "〢"
 Settings.INPUTS.file = ":〰"
@@ -118,7 +121,7 @@ Settings.INPUTS.disk = ":〰"
 
 //[PATHS]
 Settings.PATHS = {} 
-Settings.PATHS.spider="/sys/Duck"
+Settings.PATHS.spider="/sys/Spyder"
 // last word must be Spider or you will get a WindowsError and install will fail.
 Settings.PATHS.database="./Database"
 Settings.PATHS.config="./Config"

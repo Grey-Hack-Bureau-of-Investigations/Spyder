@@ -37,9 +37,10 @@ end if
     Strange bug encountered with rshell:
         For some reason when trying to jump a session from an rshell it jumps to the router? 
     
+        lmap -t disabled, use mesh on the network instead
         Kiwis0803  (10.0.17.12) • shell 	
-        guest:/home/guest § lmap -t
-        
+        guest:/home/guest § lmap -t    
         Max memory usage reached. Script execution interrupted
-            
+        
+    V0.2.4 - added password handling for MeshApp that corinates with the disk object to crack passwords using brute -d 
 */

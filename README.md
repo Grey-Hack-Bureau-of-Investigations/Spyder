@@ -3,6 +3,7 @@
 [![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE)
 
 Spyder is a Multi-Purpose tool  for **Grey Hack**. 
+* Disclaimer: This is a hacking tool for the game [GreyHack](https://greyhackgame.com/). 
 
 ## Build
 

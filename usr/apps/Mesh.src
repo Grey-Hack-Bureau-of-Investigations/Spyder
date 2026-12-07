@@ -17,7 +17,7 @@
 // example usage root@router:/root# Mesh /lib/init.so 0x2C1AD00B licksourceline
 MeshCMD = {
     "name": "Mesh",
-    "version": "v0.2.0",
+    "version": "v0.2.1",
     "description": "Network Bounce Manager",
     "short_desc": "Manage network bounce connections",
     "requires": {"ClassValue":2},
@@ -52,12 +52,22 @@ MeshCMD.__run__ = function(system,args)
     get_custom_object.NEXUS = mesh
     rce = system.Shell.rce("get_custom_object.NEXUS.run")
     if rce isa Error then return rce
-    if get_custom_object.hasIndex("__mesh__") then 
-        mesh = get_custom_object["__mesh__"]
+    if get_custom_object.hasIndex("__passwords__") then 
+        passwords = get_custom_object["__passwords__"]
+        if passwords != null and not passwords isa Error and len(passwords) > 0 then  
+            for ac in passwords
+                if not system.disk.passwords.hasIndex(ac.key) then 
+                    system.disk.passwords[ac.key] = ac.value 
+                end if
+            end for
+            remove(get_custom_object,["__passwords__"])
+        else 
+            logger.debug("No found passwords in mesh", "Mesh")
+        end if
         logger.debug("Mesh ran successfully", "Mesh")
     end if
 
-    return {"output": rce, "data": mesh}
+    return {"output": "Closing Mesh...", "data": mesh}
 end function
 
 
@@ -81,7 +91,8 @@ MeshApp = {
     "FoundDevices": {},
     "FoundRouters": {},
     "Connections": {}, 
-    "MasterDisk": {"Files":{},"Indexes":{"Session":{},"Name":{},"Type":{},"Parent":{}},"Stats":{"files":0,"folders":0}},
+    "FoundPasswords":{},
+    "MasterDisk": {"Files":{},"Indexes":{"Session":{},"Name":{},"Type":{},"Parent":{},"Path":{}},"Stats":{"files":0,"folders":0}},
     "Seen": {}, "NextID":1, "Running":false, "Logs":[],
     "DeviceTypes":{
         "router":"#00D4FF",
@@ -218,7 +229,6 @@ MeshApp.read_ports = function(router,ip,is_root=false)
     end for
     return ports
 end function
-
 
 MeshApp.discover = function
     router = self.Config.router
@@ -481,12 +491,16 @@ MeshApp.index_put = function(session_id, f)
         "device_id":session_id,
         "lan":d.lan,
         "ip":d.ip,
+        "file":f,
         "name":f.name,
         "path":path,
         "parent":parent,
         "type":self.file_kind(f),
         "owner":f.owner,
         "group":f.group,
+        "is_binary":f.is_binary,
+        "is_symlink":f.is_symlink,
+        "is_folder":f.is_folder,
         "permissions":f.permissions,
         "mod":["-","r"][f.has_permission("r")] + ["-","w"][f.has_permission("w")] + ["-","x"][f.has_permission("x")],
         "size":f.size,
@@ -499,6 +513,7 @@ MeshApp.index_put = function(session_id, f)
     self.index_link(disk.Indexes.Name,lower(r.name),key)
     self.index_link(disk.Indexes.Type,r.type,key)
     self.index_link(disk.Indexes.Parent,str(session_id)+":"+parent,key)
+    self.index_link(disk.Indexes.Path,r.path,key)
     if r.type=="folder" then
         disk.Stats.folders=disk.Stats.folders+1
     else
@@ -621,7 +636,7 @@ MeshApp.index_session = function(id)
 
     while len(on_disk) > 0
         f = on_disk.pull
-        
+
         if not typeof(f)=="file" then continue
 
         if f.is_folder then
@@ -629,10 +644,35 @@ MeshApp.index_session = function(id)
             fr = f.get_files
             if fs isa list then on_disk = fs + on_disk
             if fr isa list then on_disk = fr + on_disk
+        else if not f.is_binary and f.has_permission("r") then 
+            if f.name == "Mail.txt" or f.path == "/etc/passwd" or f.name == "Bank.txt" then 
+                c = f.get_content
+                c = c.split("\n")
+                if not c isa list then 
+                    if c.hasIndex(":") then 
+                        parts = c.split(":")
+                        if len(parts) >= 2 then
+                            self.FoundPasswords[parts[0]] = parts[1]
+                        end if
+                    end if 
+                else 
+                    for line in c
+                        if line.indexOf(":") != null then 
+                            parts = line.split(":")
+                            if len(parts) == 2 then
+                                self.FoundPasswords[parts[0]] = parts[1]
+                            end if
+                        end if
+                    end for
+
+                end if 
+            end if
         end if
         e = self.index_put(id,f)
         if self.failed(e) then return e
     end while
+    get_custom_object.__passwords__ = self.FoundPasswords
+    get_custom_object.__mesh__ = self
     return true
 end function
 
@@ -682,6 +722,29 @@ MeshApp.dispatch = function(line)
     args=args[1:]
     if len(args)<entry.min or len(args)>entry.max then return self.error("ArgumentError",entry.usage)
     return entry.handler(self,args)
+end function
+
+MeshApp.cmd_cat = function(app,args)
+    if len(args)==0 then return app.error("ArgumentError","cat <file> [<id>]")
+    file = args[0]
+    if len(args) == 2 then 
+        ids = app.parse_ids(args[1],app.FoundDevices.indexes)
+        if app.failed(ids) then return ids
+    else 
+        ids = app.Connections.indexes
+    end if
+    out = ""
+    idx =app.MasterDisk.Files.values 
+    for file in idx 
+        if not ids.hasIndex(file.session_id) then continue
+        if file.path != args[0] then continue 
+        if file.is_binary or file.is_folder then 
+            continue
+        end if
+        out += file.session_id + " : " + file.lan + " : "+file.path+"\n" + file.file.get_content
+    end for
+    print(out)
+    return true
 end function
 
 MeshApp.cmd_help = function(app,args)
@@ -921,6 +984,18 @@ MeshApp.cmd_bounce = function(app,args)
 
     return true
 end function
+MeshApp.cmd_passwords = function(app,args)
+    if len(app.FoundPasswords) == 0 then
+        return app.error("PasswordError", "No passwords found")
+    end if
+    out = ""
+    for ac in app.FoundPasswords
+        out += ac.key + " : " +ac.value + "\n"
+    end for
+    print out 
+    return true 
+end function
+
 
 MeshApp.register_commands = function
     self.Commands={}
@@ -937,12 +1012,14 @@ MeshApp.register_commands = function
     self.add_command("ls","ls [id] [dir]","List and index a directory",2,2,@self.cmd_ls)
     self.add_command("index","index [stats]","Show file catalog statistics",0,1,@self.cmd_index)
     self.add_command("find","find name|type|session [value]","Search catalog metadata",2,2,@self.cmd_find)
+    self.add_command("cat","cat [file] [id]","Display file contents",1,2,@self.cmd_cat)
     self.add_command("clog","clog [ids|all]","Clear log for specified devices",1,1,@self.cmd_clog)
     self.add_command("status","status","Network summary",0,0,@self.cmd_status)
     self.add_command("debug","debug on|off","Toggle debug output",1,1,@self.cmd_debug)
     self.add_command("logs","logs","Show log history",0,0,@self.cmd_logs)
     self.add_command("clear","clear","Clear terminal",0,0,@self.cmd_clear)
     self.add_command("bounce","bounce [ids|all]","Select network devices",1,1,@self.cmd_bounce)
+    self.add_command("passwords","passwords","Show found passwords",0,0,@self.cmd_passwords)
     self.add_command("exit","exit","Exit Mesh",0,0,@self.cmd_exit)
 end function
 
@@ -959,7 +1036,6 @@ MeshApp.init = function
     if self.failed(result) then return result
     self.summary
     self.register_commands
-   
     return true
 end function
 
@@ -975,5 +1051,6 @@ MeshApp.run = function
         result=self.dispatch(line)
         if self.failed(result) then self.log("ERROR",result.message)
     end while
+    get_custom_object.__mesh__ = self
     return true
 end function
