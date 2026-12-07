@@ -3,7 +3,7 @@ LoadMetalibsCMD = {
     "alias":"loadmeta",
     "category":"system",
     "short_desc":"Load meta libraries into the current session",
-    "usage":"loadmetalibs <library>",
+    "usage":"loadmetalibs",
     "description":"Load meta libraries into the current session from the session current metaxploit library",
     "requires":{"ClassValue":2},
     "args":[]

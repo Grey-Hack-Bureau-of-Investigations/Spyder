@@ -1,4 +1,12 @@
-ChmodCMD = {"name":"change_mode","alias":"chmod","category":"file"}
+ChmodCMD = {
+    "name":"change_mode",
+    "alias":"chmod",
+    "category":"file",
+    "description":"Change the permission mode of a file or directory.",
+    "short_desc":"Change file or directory permissions.",
+    "usage":"chmod <mode> <path> [--verbose] [--changes] [--recursive]",
+    "examples": ["chmod u+x /home/alex/bin/report", "chmod go-w /home/alex/docs --recursive"]
+}
     ChmodCMD.args = [
         Arg.New("mode","string").Alias("-m").Info("The new permission mode (e.g., 'rwxr-xr--')").Required,
         Arg.New("path","path").Alias("-p").Info("The path of the file or directory to change permissions for").Required,
@@ -6,9 +14,6 @@ ChmodCMD = {"name":"change_mode","alias":"chmod","category":"file"}
         Kwarg.New("changes","bool").Alias("-c").Info("Only display output if changes were made").Default(false),
         Kwarg.New("recursive","bool").Alias("-r").Info("Recursively change permissions for all files and directories within the specified path").Default(false)
         ]
-    ChmodCMD.short_desc = "Change file or directory permissions."
-    ChmodCMD.description = "Changes the permission mode of a specified file or directory."
-    ChmodCMD.usage = "chmod <options> [mode] [path] \n chmod OPTIONS {u,g,o}{+,-,=}{r,w,x} /path/to/file\n chmod 777 -r /home "
     ChmodCMD.requirements = {"object":"file"}
     //@returns string list of files in the specified directory
     ChmodCMD.__run__ = function(session, args)

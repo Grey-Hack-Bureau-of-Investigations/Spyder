@@ -12,7 +12,8 @@ Sessions_CMD = {
     "name":"sessions",
     "alias":"#",
     "description":"Manage and display active sessions",
-    "usage":"sessions [options]",
+    "usage":"sessions [--list | --info <id> | --switch <id> | --kill <id>]",
+    "examples": ["sessions --list", "sessions --info 1"],
     "options":{
         "-l":"List all active sessions",
         "-k <ID>":"Kill the session with the specified ID",

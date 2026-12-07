@@ -6,9 +6,8 @@ Utilities.Config = {
         "indent": "  ", // indentation for nested objects
     },
     "table_print": {
-        "max_column_width": 20, // max width of each column
-        "padding": 2, // spaces between columns
-        "max_row_len": 80, // max length of a row before ... is added
+        "max_column_width": 80, // maximum number of characters per value line
+        "padding": 2, // spaces before the separator
     }
 }
 Utilities.pretty_print = function(input,depth=0)
@@ -84,21 +83,47 @@ end function
 // to keep this easy only supports maps
 Utilities.table_print = function(input, sep="-",key_color=null,value_color=null)
     max_col_width = self.Config.table_print.max_column_width
+    if max_col_width < 1 then max_col_width = 1
+    key_widths = {}
     max_key = 0
-    max_row = 0 
     if key_color == null then key_color = "<"+Settings.OUTPUT.feild+">" else key_color = "<"+key_color+">"
     if value_color == null then value_color = "<"+Settings.OUTPUT.data+">" else value_color = "<"+value_color+">"
-    for x in input.indexes
-        if len(x) > max_key then max_key = len(x) 
+    for key in input.indexes
+        // Help wraps argument labels in noparse tags, which take up no display space.
+        width = len(key.replace("<noparse>", "").replace("</noparse>", ""))
+        key_widths[key] = width
+        if width > max_key then max_key = width
     end for
-    for x in input.values
-        str_x = str(x)
-        if len(str_x) > max_row then max_row = len(str_x) 
-    end for 
+
+    separator = " " * self.Config.table_print.padding + sep + " "
+    indent = " " * (max_key + len(separator))
     to_out = ""
     for r in input
-        padding = " " * (max_key - len(r.key) + self.Config.table_print.padding)
-        to_out = to_out + key_color+r.key + padding + sep + " " + value_color + str(@r.value)[0:self.Config.table_print.max_row_len] + "\n"
+        prefix = key_color + r.key + " " * (max_key - key_widths[r.key]) + separator
+        value = str(@r.value)
+        row_color = value_color
+        if value.starts_with("<#") then
+            color_end = value.indexOf(">")
+            if color_end != null then
+                row_color = row_color + value[:color_end+1]
+                value = value[color_end+1:]
+            end if
+        end if
+
+        for line in value.split(char(10))
+            while len(line) > max_col_width
+                split_at = max_col_width
+                while split_at > 0 and line[split_at] != " "
+                    split_at = split_at - 1
+                end while
+                if split_at == 0 then split_at = max_col_width
+                to_out = to_out + prefix + row_color + line[:split_at] + "\n"
+                prefix = indent
+                line = line[split_at:].trim
+            end while
+            to_out = to_out + prefix + row_color + line + "\n"
+            prefix = indent
+        end for
     end for
     return to_out
 end function

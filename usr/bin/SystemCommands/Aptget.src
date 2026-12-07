@@ -1,7 +1,8 @@
 AptGet_CMD = {
     "name":"apt-get",
     "description":"Manages packages using the aptclient.so library. You must be local to the system you want to use this on.",
-    "usage":"apt-get <command> [options]",
+    "usage":"apt-get (--addrepo <ip> [--port <port>] | --delrepo <ip> | --update | --install <package> [--path <path>] | --upgrade [--lib <package>] | --search <package> | --show [<ip>])",
+    "examples": ["apt-get --show", "apt-get --install library.so --path /lib"],
     "short_desc":"Package management using aptclient.so",
     "alias":"apt",
     "requirements":{"ClassValue":2,"lib":"aptclient.so"},   

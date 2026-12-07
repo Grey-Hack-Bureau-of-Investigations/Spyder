@@ -3,7 +3,8 @@ ProcessesCMD = {
     "alias":"ps",
     "description":"Displays the list of current processes",
     "short_desc":"shows processes",
-    "usage":"ps",
+    "usage":"ps [--all | --user <user>] [--sort <pid|cpu|memory>]",
+    "examples": ["ps --user alex --sort cpu"],
     "requires":{"ClassValue":1},
     "args":[
         Kwarg.New("all","bool","a").Description("Show all proccesses by the current user"),

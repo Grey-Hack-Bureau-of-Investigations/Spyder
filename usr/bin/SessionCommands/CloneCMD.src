@@ -3,8 +3,7 @@ Clone_CMD = {
     "alias":"cl",
     "description":"Clone every TEXT file in the current session to another session / system / kernel",
     "short_desc":"Clone all text files",
-    "usage":"clone [source] [destination]",
-    "examples":"clone -F 1 -T 1 -d /destination/path",
+    "usage":"clone [--From <id>] [--To <id>] [--destination <path>]",
     "requires":{"ClassValue":2},
     "args":[
         Kwarg.New("From","session_id","f").Info("Source session ID from which to clone the file system"),

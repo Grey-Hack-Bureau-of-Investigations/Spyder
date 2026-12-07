@@ -3,7 +3,8 @@ ScanLan_CMD = {
     "name":"scanlan",
     "description":"Command for scanning the local area network. Will attempt to show every device connected.",
     "short_desc":"Scan the local network for connected devices.",
-    "usage":"scanlan [opt]",
+    "usage":"scanlan [--tree]",
+    "examples": ["scanlan --tree"],
     "alias":"lmap",
     "args":[
         //Kwarg.New("brute","bool","b").Info("Will attempt to ping every ip on the network based on found routers.").Default(false),

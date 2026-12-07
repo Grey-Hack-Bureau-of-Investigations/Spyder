@@ -3,7 +3,8 @@ UserAddCMD ={
     "alias":"u+",
     "category":"system",
     "short_desc":"Add a new user to the system.",
-    "usage":"useradd [username] [password] (group)",
+    "usage":"useradd <user> [<password> [<group>]]",
+    "examples": ["useradd alex"],
     "description":"Creates a new user account on the system with the specified username and optional parameters.",
     "args":[
         Arg.New("user","string").Info("The username of the new user to be added.").Required(true),
@@ -34,7 +35,8 @@ UserDeleteCMD ={
     "alias":"u-",
     "category":"system",
     "short_desc":"Delete a user from the system.",
-    "usage":"userdel [username]",
+    "usage":"userdel <user> [<clean>]",
+    "examples": ["userdel alex"],
     "description":"Deletes an existing user account from the system with the specified username.",
     "requires":{"ClassValue":1},
     "args":[

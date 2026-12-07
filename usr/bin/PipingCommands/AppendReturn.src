@@ -3,7 +3,7 @@ AppendCarrageCMD = {
     "alias":"ac",
     "category":"piping",
     "short_desc":"Append text before the carrige return on each line of the output.",
-    "usage":"appendcarriage",
+    "usage":"appendcarriage <text>",
     "description":"Read the short one.",
     "args":[
         Arg.New("text","string").Info("The text to append before the carriage return on each line of the output.").Required(true).Input(),

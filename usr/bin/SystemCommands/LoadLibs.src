@@ -3,7 +3,7 @@ LoadLibrariesCMD = {"name":"loadlibrarys",
     "alias":"loadlibs",
     "category":"system",
     "short_desc":"Load libraries into the current session",
-    "usage":"loadlibrarys <library>",
+    "usage":"loadlibs",
     "description":"Load libraries into the current session from the session current metaxploit library",
     "requires":{"ClassValue":2},
     "args":[]

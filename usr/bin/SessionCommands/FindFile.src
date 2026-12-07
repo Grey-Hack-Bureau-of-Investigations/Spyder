@@ -14,7 +14,8 @@ FindFileCMD = {"name":"find_file","alias":"find","category":"file"}
     ]
     FindFileCMD.short_desc = "Find files in the system. based on various criteria."
     FindFileCMD.description = "Searches for files in the system starting from the specified directory and matching the given criteria such as name, permissions, owner, group, size, type, and content."
-    FindFileCMD.usage = "find_file -d <directory> -n <name> [-l] [-p <permissions>] [-o <owner>] [-g <group>] [-s <size>] [-t <type>] [-c <content>]"
+    FindFileCMD.usage = "find_file [--dir <directory>] [--name <name>] [--perm <permissions>] [--owner <owner>] [--group <group>] [--size <size>] [--type <type>] [--content <content>] [--list] [--casematch] [--importable]"
+    FindFileCMD.examples = ["find_file --dir /home/minus --name txt --list"]
     FindFileCMD.requirements = {"file":"object"}
     FindFileCMD.password = false
     FindFileCMD.__run__ = function(session, args)

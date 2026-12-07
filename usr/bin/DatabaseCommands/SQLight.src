@@ -3,7 +3,8 @@ SqlLightCMD = {
     "name":"sqlight",
     "description":"Browse the kernel database and display stored records.",
     "short_desc":"Browse databases, tables, and records.",
-    "usage":"sqlight [database [table]] [--columns name,other] [--ids] [--limit 20]",
+    "usage":"sql [<database> [<table> [--columns <columns>] [--ids] [--limit <rows>]]]",
+    "examples": ["sql", "sql Inventory Products --columns name,price --limit 10"],
     "alias":"sql",
     "args":[
         Arg.New("database","string","d").Info("Database to browse. Omit to list databases.").Default(""),

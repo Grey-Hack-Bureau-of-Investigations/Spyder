@@ -2,7 +2,8 @@ FileInfoCMD = {"name":"fileinfo","alias":"fifo","category":"file"}
     FileInfoCMD.args = [Arg.New("path","path").Alias("p").Info("The path of the file to get information about").Default("/")]
     FileInfoCMD.short_desc = "Get information about a file."
     FileInfoCMD.description = "Retrieves detailed information about a specified file, including its size, owner, group, permissions, and type."
-    FileInfoCMD.usage = "fileinfo -p <path>"
+    FileInfoCMD.usage = "fileinfo [<path>]"
+    FileInfoCMD.examples = ["fileinfo notes.txt"]
     FileInfoCMD.requirements = {"object":"file"}
 
     FileInfoCMD.__run__ = function(session, args) 

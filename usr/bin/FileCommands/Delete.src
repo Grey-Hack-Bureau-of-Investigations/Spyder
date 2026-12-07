@@ -8,7 +8,8 @@ RemoveCMD = {"name":"remove","alias":"rm","category":"file"}
 
     RemoveCMD.short_desc = "Remove a file or directory."
     RemoveCMD.description = "Removes a specified file or directory from the system. Using -a will remove all files in a directory when the target is a folder. Computer Object is required for silent removal. kind of..."
-    RemoveCMD.usage = "rm -t <target>"
+    RemoveCMD.usage = "rm <target> [--hard] [--logs] [--recursive]"
+    RemoveCMD.examples = ["rm draft.txt"]
     RemoveCMD.requirements = {"file":"object","computer":"object"}
     RemoveCMD.password = false
     //@returns string list of files in the specified directory

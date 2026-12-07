@@ -2,7 +2,8 @@ DiskCMDS = {
     "name":"disk_commands",
     "description":"Commands for interacting with the disk.",
     "short_desc":"Disk related commands.",
-    "usage":"disk <command> [args]",
+    "usage":"disk (--list | --update | --info | --intresting | --full | --search <pattern> | --passwords | --writeable | --folders | --binarys | --libs)",
+    "examples": ["disk --list", "disk --search report"],
     "alias":"disk",
     "args":[
         Kwarg.New("list","bool","l").Description("List the contents of the disk.").Default(false),

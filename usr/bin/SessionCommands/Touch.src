@@ -5,7 +5,8 @@ TouchCMD = {"name":"touch","alias":"tc","category":"file"}
         ]
     TouchCMD.short_desc = "Create a new file."
     TouchCMD.description = "Creates a new file at the specified path with the given name."
-    TouchCMD.usage = "touch -p <path> -n <name>"
+    TouchCMD.usage = "touch <path> [<name>]"
+    TouchCMD.examples = ["touch /home/alex/notes.txt", "touch /home/alex notes.txt"]
     TouchCMD.requirements = {"ClassValue":1}
     TouchCMD.password = false
     //@returns string list of files in the specified directory
@@ -21,7 +22,7 @@ TouchCMD = {"name":"touch","alias":"tc","category":"file"}
                     return Error.New(1,"Ubable to locate specified path","CMD:MKDIR")
                 end if
             else if exists isa File then 
-                return Error.New("MissingParameter","No directory name specified at: "+dir_path+" try: touch [path] [name] ","CMD:TOUCH")
+                return Error.New("MissingParameter","No file name specified at: "+dir_path+" try: touch <path> [<name>] ","CMD:TOUCH")
             end if
         else 
             parent_dir = dir_path

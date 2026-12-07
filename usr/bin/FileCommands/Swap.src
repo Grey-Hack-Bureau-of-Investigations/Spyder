@@ -4,6 +4,7 @@ SwapCMD = {
     "category":"file",
     "short_desc":"Swap two files.",
     "usage":"swap <file1> <file2>",
+    "examples": ["swap current.txt backup.txt"],
     "description":"Swaps the location of two files.",
     "args":[
         Arg.New("file1","string").Info("The first file to swap.").Required(true),

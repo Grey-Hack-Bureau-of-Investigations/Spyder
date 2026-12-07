@@ -6,7 +6,8 @@ CopyCMD = {"name":"copy","alias":"cp","category":"file"}
         ]
     CopyCMD.short_desc = "Copy a file or directory."
     CopyCMD.description = "Copies or renames a file or directory from the source path to the destination path. Using -e will extract files from a directory to the destination. <s>Using -rf or -rd will copy files or directories to random locations within the system.</s>"
-    CopyCMD.usage = "cp -s <source> -d <destination>"
+    CopyCMD.usage = "cp <source> <destination> [<newname>]"
+    CopyCMD.examples = ["cp notes.txt /home/alex/docs", "cp notes.txt /home/alex/docs archived-notes.txt"]
     CopyCMD.requirements = {"object":"file"}
 
     //@returns string list of files in the specified directory

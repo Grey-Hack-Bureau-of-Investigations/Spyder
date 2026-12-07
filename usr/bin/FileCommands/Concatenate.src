@@ -3,7 +3,8 @@ ConcatenateCMD = {
     "description": "Concatenates up to 5 files into one file.",
     "short_desc": "Read file contents",
     "alias": "cat",
-    "usage": "concatenate <file1> <file2> ... <output_file>",
+    "usage": "cat <file1> [<file2> [<file3> [<file4> [<file5>]]]] [--session <id>] [--output_file <path>]",
+    "examples": ["cat intro.txt body.txt"],
     "class": "FileCommands",
     "args":[
         Arg.New("file1","path","f").Description("The first file to concatenate.").Required,

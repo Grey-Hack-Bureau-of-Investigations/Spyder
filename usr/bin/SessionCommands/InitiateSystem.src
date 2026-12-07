@@ -3,7 +3,7 @@ InitiateSystemCMD = {
     "alias":"init",
     "category":"session",
     "short_desc":"Read system metadata from the active shell session.",
-    "usage":"initiate-system",
+    "usage":"initiate",
     "description":"Report the active shell session's host metadata without changing the session.",
     "args":[],
     "requires":{"ClassValue":1.5}

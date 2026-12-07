@@ -5,7 +5,8 @@ LogsCMD = {
     "description":"Displays debug logs",
     "class":"CLI",
     "short_desc":"Shows recent debug logs",
-    "usage":"logs -m <max_lines>",
+    "usage":"logs [--max_lines <lines>]",
+    "examples": ["logs --max_lines 25"],
     "args":[
         Kwarg.New("max_lines","int","m").Info("Max number of lines/logs to display").Default(1000)
     ]

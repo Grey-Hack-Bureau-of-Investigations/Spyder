@@ -3,6 +3,7 @@ WhoisCMD.name = "whois"
 WhoisCMD.alias = "nslookup"
 WhoisCMD.description = "Performs a whois/nslookup lookup on a target domain."
 WhoisCMD.usage = "whois <ip>"
+WhoisCMD.examples = ["whois 8.8.8.8"]
 WhoisCMD.requirements = [CommandLoader.ValidRequirments.Connection.connected]
 WhoisCMD.short_desc = "Perform a whois lookup on a target IP address."
 WhoisCMD.class = "Utility"

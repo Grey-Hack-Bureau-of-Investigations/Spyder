@@ -3,7 +3,8 @@ DebugCMD.name = "debug"
 DebugCMD.alias = "dbg"
 DebugCMD.description = "Toggle debug logs and inspect cloud object storage."
 DebugCMD.short_desc = "Debug logs and cloud state."
-DebugCMD.usage = "debug [--cloud] [--exists --ip <ip> --lan <lan> --type <type> --user <user>] [--new --source shell|computer]"
+DebugCMD.usage = "debug [--cloud | --exists --ip <ip> --lan <lan> --type <type> --user <user> | --new [--source <shell|computer>]]"
+DebugCMD.examples = ["debug --cloud"]
 DebugCMD.args = [
     Kwarg.New("cloud","bool","c").Info("Print cloud storage summary grouped by IP, LAN, type and user."),
     Kwarg.New("exists","bool","e").Info("Check if object exists in cloud at IP/LAN/type/user."),

@@ -4,7 +4,8 @@ LaunchCMD = {
     "alias":"run",
     "description":"launch a binary or exe in the current session. This is a risky command as it can affect the stability and security of the session",
     "short_desc": "launch a binary or exe",
-    "usage": "launch <binary_or_exe>",
+    "usage": "launch <path> [--arguments <arguments>] [--safe_launch]",
+    "examples": ["launch /home/alex/bin/report --arguments 'weekly summary'"],
     "example": "launch /usr/bin/FileExplorer.exe -a '/root'",
     "requirments": {"ClassValue": 1},
     "args":[

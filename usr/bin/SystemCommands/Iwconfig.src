@@ -10,7 +10,8 @@ IwconfigCMD = {"name":"iwconfig","alias":"iwc","category":"system"}
     
     IwconfigCMD.short_desc = "Used to change wireless network."
     IwconfigCMD.description = "Allows user to change wireless network configurations to Change WIFI connections ."
-    IwconfigCMD.usage = "iwconfig [-d <device|wlan0>] [-e <essid>] [-b <bssid>] [-p <password>]"
+    IwconfigCMD.usage = "iwconfig (--gui | --essid <essid> | --bssid <bssid>) [--device <device>] [--password <password>]"
+    IwconfigCMD.examples = ["iwconfig --gui"]
     IwconfigCMD.requirements = {"object":"computer","internet":true}
     IwconfigCMD.password = false
     //@returns string list of files in the specified directory

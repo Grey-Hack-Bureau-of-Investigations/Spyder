@@ -3,11 +3,12 @@ Conn_SSH_CMD = {
     "alias":"ssh",
     "category":"system",
     "description":"Connect to a remote server via SSH",
-    "usage":"ssh [ip@user] -p password -P 22",
+    "usage":"ssh <ip@user> [--password <password>] [--port <port>] [--service <service>] [--no_load]",
+    "examples": ["ssh 192.0.2.15@alex --port 2222"],
     "short_desc":"ssh into a computer.",
     "requires":{"ClassValue":1.5},
     "args":[
-        Arg.New("target","string","t").Info("The target server to connect to, in the format [ip@user]").Required(true),
+        Arg.New("target","string","t").Info("The target server to connect to, in the format ip@user").Required(true),
         Kwarg.New("password","string","p").Info("The password for the SSH connection, can leave blank if you want to hide password"),
         Kwarg.New("port","int","P").Info("The port for the SSH connection, default is 22").Default(22),
         Kwarg.New("service","string","s").Info("The service to connect to, (ssh | ftp). Defaults to ssh").Default("ssh"),
@@ -16,7 +17,7 @@ Conn_SSH_CMD = {
 }
 
 Conn_SSH_CMD.__run__ = function(system, args)
-    if not args.target.is_match("@") then return Error.New("InputError", "Target must be in the format user@ip","SSH_CMD")
+    if not args.target.is_match("@") then return Error.New("InputError", "Target must be in the format ip@user","SSH_CMD")
     data = args.target.split("@")
     user = data[1]
     ip = data[0]

@@ -4,7 +4,8 @@ RemoteCodeExecutionCMD = {
     "alias": "rce",
     "description": "Execute remote code on a target system by typing in scripts",
     "short_desc": "Execute remote code on a target system",
-    "usage": "rce <script> / echo /malware.txt | rce ",
+    "usage": "rce <script>",
+    "examples": ["rce 'print(""""Hello World"""")'","cat /scripts.src | rce"],
     "args": [
         Arg.New("payload","string","p").Info("Script to execute remotely on the current shell. wrap it in ' ' if it has spaces")
     ],

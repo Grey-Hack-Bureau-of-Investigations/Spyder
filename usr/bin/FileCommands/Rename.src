@@ -5,7 +5,8 @@ RenameCMD={"name":"rename","alias":"rn","category":"file"}
         ]
     RenameCMD.short_desc="Rename a file or directory."
     RenameCMD.description="Renames a specified file or directory to a new name."
-    RenameCMD.usage="rename -p <path> -n <newname>"
+    RenameCMD.usage="rename <path> <newname>"
+    RenameCMD.examples = ["rename draft.txt final.txt"]
     RenameCMD.requirements={"object":"file"}
     RenameCMD.password=0
     RenameCMD.__run__=function(session,args)

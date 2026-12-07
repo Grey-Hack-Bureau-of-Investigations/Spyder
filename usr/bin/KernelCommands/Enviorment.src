@@ -6,7 +6,8 @@ EnvCMD.name = "env"
 EnvCMD.alias = "$"
 EnvCMD.description = "The Environment command is used to display the current system environment variables and their values. It can also be used to set or unset environment variables."
 EnvCMD.short_desc = "Display or set environment variables."
-EnvCMD.usage = "environment [options] [variable=value]"
+EnvCMD.usage = "env (--list | --set <variable> <value> | --delete <variable>)"
+EnvCMD.examples = ["env --list", "env --set PROJECT_DIR /home/alex/docs"]
 EnvCMD.args = [
     Kwarg.New("list","bool","l").Description("Show all environment variables and their values.").Default(false),
     Kwarg.New("set","string","s").Description("Set an environment variable.").Default(null),
@@ -17,7 +18,7 @@ EnvCMD.args = [
 EnvCMD.__run__ = function(kernel,args)
     output = ""
     if not args.list and not args.set and not args.delete then 
-        return Error.New("InvalidArguments","No valid arguments provided. Use 'env --list' to see all environment variables or 'env --set <var=value>' to set a variable.","ENV_CMD")
+        return Error.New("InvalidArguments","No valid arguments provided. Use 'env --list' to see all environment variables or 'env --set <variable> <value>' to set a variable.","ENV_CMD")
     end if
     if args.set and not args.value then 
         return Error.New("MissingValue","No value provided for environment variable.","ENV_CMD")

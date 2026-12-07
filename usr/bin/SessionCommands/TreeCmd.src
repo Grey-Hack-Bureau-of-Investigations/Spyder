@@ -2,7 +2,8 @@ TreeCMD = {
     "name":"tree",
     "alias":"fs",
     "description":"Displays the directory structure in a tree format based on arguments.",
-    "usage":"tree [directory]",
+    "usage":"tree [<directory>] [--long] [--sort <column>] [--reverse] [--nocolor] [--trail]",
+    "examples": ["tree /home/alex --long --sort size"],
     "requirements":{"object":"file"},
     "short_desc":"Displays the directory structure in a tree format.",
     "args":[

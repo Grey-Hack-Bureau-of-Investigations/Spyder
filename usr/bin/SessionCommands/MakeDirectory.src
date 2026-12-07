@@ -6,7 +6,8 @@ MkdirCMD = {"name":"make_directory","alias":"mkdir","category":"file"}
 
     MkdirCMD.short_desc = "Create a new directory."
     MkdirCMD.description = "Creates a new directory at the specified path with the given name."
-    MkdirCMD.usage = "mkdir -p <path> -n <name>"
+    MkdirCMD.usage = "mkdir <path> [<name>]"
+    MkdirCMD.examples = ["mkdir /home/alex/reports", "mkdir /home/alex reports"]
     MkdirCMD.requirements = {"ClassValue":1}
     MkdirCMD.password = false
     //@returns string list of files in the specified directory
@@ -25,7 +26,7 @@ MkdirCMD = {"name":"make_directory","alias":"mkdir","category":"file"}
                     return Error.New(1,"Ubable to locate specified path","CMD:MKDIR")
                 end if
             else if exists isa File then 
-                return Error.New("MissingParameter","No directory name specified at: "+dir_path+" try: mkdir [path] [name] ","CMD:MKDIR")
+                return Error.New("MissingParameter","No directory name specified at: "+dir_path+" try: mkdir <path> [<name>] ","CMD:MKDIR")
             end if
         else 
             parent_dir = dir_path

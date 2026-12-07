@@ -4,7 +4,8 @@ AesCMD = {
     "alias":"e256",
     "description": "Interface for the internal AES framework, can encrypt/decrypt text files and or regular text",
     "short_desc":"AES framwork as a command",
-    "usage":"aes -e/--encrypt|-d/--decrypt -f/--file /etc/passwd -s/--standard 256 -k/--key MasterPassword -fd/--filedestination /etc/passwd.aes",
+    "usage":"aes (--encrypt | --decrypt) (--file <path> | --text <text>) [--standard <bits>] [--encryption_key <key>] [--file_destination <path>] [--hex_input] [--hex_output]",
+    "examples": ["aes --encrypt --text 'hello world' --hex_output"],
     "args":[
         Kwarg.New("encrypt","bool","e").Info("Sets the Encryption mode"),
         Kwarg.New("decrypt","bool","d").Info("Sets the Decryption mode"),

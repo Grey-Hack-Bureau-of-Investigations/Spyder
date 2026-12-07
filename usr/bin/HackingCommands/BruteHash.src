@@ -4,12 +4,9 @@ BruteForce = {
     "name":"brute",
     "alias":"hydra",
     "description":"Brute force cracking using GBI's deprecated Hydra, Capable of launching on shell instances for local user escalation",
-    "usage":"
-    brute -h <md5> (-m 20000)
-    brute -u root -S 
-    brute -d (-m 20000)",
-    
+    "usage":"brute ([--Hash <hash>]/[--User <user> [--set_session]]/[--disk_passwords]) [--max_tries <num>] [--seed <seed>]",  
     "short_desc":"Brute force hash cracking using Hydra. Max time 45 sec.",
+    "examples": ["brute --Hash <md5> --max_tries 20000", "brute --User root --set_session", "brute --disk_passwords"],
     "args":[
         Kwarg.New("Hash","string","h").Info("Password hash to crack"),
         Kwarg.New("User","string","u").Info("Username for trying to brute force a get_shell instance").Default(""),

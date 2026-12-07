@@ -5,6 +5,7 @@ TryUserCMD = {
     "short_desc": "Switch user",
     "alias": "su",
     "usage": "tryuser <username> [--password <password>]",
+    "examples": ["tryuser alex"],
     "class": "SystemCommands",
     "args":[
         Arg.New("username","string","u").Description("The username to switch to.").Required,

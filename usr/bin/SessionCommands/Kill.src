@@ -6,7 +6,8 @@ KillCMD = {"name":"killprocess","alias":"kill","category":"system"}
         Kwarg.New("all","bool").Alias("a").Info("Terminate all processes with the specified name, if no name is specified ALL will be targeted.").Default(false)]
     KillCMD.short_desc = "Terminate a running process."
     KillCMD.description = "Terminates a running process on the system using its PID or Name."
-    KillCMD.usage = "kill -p <pid> -n <name>"
+    KillCMD.usage = "kill (<pid> [--all] | --name <name> [--all] | --all) [--force]"
+    KillCMD.examples = ["kill 42", "kill --name report"]
     KillCMD.requirements = {"ClassValue":1.5}
     KillCMD.password = false
     //@returns string message indicating the result of the kill operation

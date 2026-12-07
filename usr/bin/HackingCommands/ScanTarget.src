@@ -4,12 +4,8 @@ ScanTargetCMD = {
     "alias": "scan",
     "description": "Scan a target for vulnerabilities",
     "short_desc": "Scan a target",
-    "usage": "
-    scan [<lib_path>|<ip>] (-p <port>) (-e <extra>) (-n) (-s)
-    scan /lib/init.so -e 192.168.0.2
-    scan 1.2.3.4 -p 22 -n 
-    scan 3.4.5.2 -e 192.168.0.2 
-    ",
+    "usage": "scan (<lib_path>|<ip>) [-p <port>] [-e <extra>] (-n) (-s)",
+    "examples": ["scan 1.2.3.4 -p 22 -n", "scan /lib/init.so -e 192.168.0.2"],
     "args":[
         //Kwarg.New("lib","path","l").Info("Local Library to scan"),
         //Kwarg.New("ip","ip","i").Info("IP address of the target").Default(""),

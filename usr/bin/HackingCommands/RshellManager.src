@@ -5,6 +5,7 @@ RshellCMD = {
     "description":"Manage remote shells, and servers, requires metaxploit to be loaded on the system for any action",
     "short_desc":"Manage remote shells",
     "usage":"rshell [options]",
+    "examples": ["rshell --targets", "rshell --load_id 1", "rshell --install", "rshell --start","rshell --client <ip> --proccess_name root --client_port 1222"],
     "requirements":{"ClassValue":2},
     "meta":null,
     "args":[
@@ -80,6 +81,22 @@ end function
 RshellCMD.installServer = function(system,args)
     return self.manageService(system,"install")
 end function
+
+RshellCMD.KillTargets = function(system,args) 
+    targets = self.loadTargets(system,args)
+    if targets isa Error then return targets.trace("Rshell.KillTargets")
+    devices = targets.data 
+    meta = self.MetaxploitLib(system)
+    if meta isa Error then return meta.trace("Rshell.KillTargets")
+    if devices isa list and len(devices) > 0 then 
+        er = rshell_remove(meta,devices)
+        if not er isa number then return Error.New("RshellError","Failed to remove targets","Rshell")
+        if er == 0 then return {"data":devices,"output":"No targets were removed"}
+        return {"data":devices,"output":"Successfully removed targets"}
+    else
+        return Error.New("RshellError","No valid targets to remove","Rshell")
+    end if
+end function 
 
 RshellCMD.RshellLib = function(system)
     if not system.Services.hasIndex("rshell") or system.Services.rshell isa number then
@@ -205,6 +222,8 @@ RshellCMD.__run__ = function(system: System,args:map)
         return self.loadTarget(system,args)
     else if args.client then
         return self.startClient(system,args)
+    else if args.kill then
+        return self.KillTargets(system,args)
     end if
 
     return Error.New("ArgumentError","Action not implemented","Rshell")

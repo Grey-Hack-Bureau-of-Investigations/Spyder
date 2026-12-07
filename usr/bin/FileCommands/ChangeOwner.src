@@ -6,7 +6,8 @@ ChownCMD = {"name":"change_owner","alias":"chown","category":"file"}
         ]
     ChownCMD.short_desc = "Change the owner and group of a file or folder."
     ChownCMD.description = "Changes the owner and group of a specified file or folder. Useful for managing file permissions and access control."
-    ChownCMD.usage = "chown [-p <path>] [-o <owner>] [-g <group>]"
+    ChownCMD.usage = "chown <path> <owner> [--recursive]"
+    ChownCMD.examples = ["chown /home/alex/docs alex --recursive"]
     ChownCMD.requirements = {"file":"object"}
     ChownCMD.password = false
     ChownCMD.__run__ = function(session, args)

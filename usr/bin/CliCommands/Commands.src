@@ -2,7 +2,9 @@ CommandsCMD ={
     "name":"commands",
     "alias":"cmds",
     "description":"Lists all available commands.",
-    "usage":"commands","requirements":[],
+    "usage":"commands [<class>] [--description]",
+    "examples": ["commands --description"],
+    "requirements":[],
     "short_desc":"List all available commands.",
     "class":"Utility",
     "args":[

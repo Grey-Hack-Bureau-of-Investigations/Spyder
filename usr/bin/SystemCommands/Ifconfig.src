@@ -6,7 +6,7 @@ IfconfigCMD = {"name":"ifconfig","alias":"ifc","category":"system"}
     ]
     IfconfigCMD.short_desc = "Display network interfaces."
     IfconfigCMD.description = "Displays the network interfaces and their configurations on the system."
-    IfconfigCMD.usage = "ifconfig"
+    IfconfigCMD.usage = "ifconfig [--ipaddress <ip> [--device <device>] [--gateway <ip>]]"
     IfconfigCMD.requirements = {"ClassValue":1}
     IfconfigCMD.password = false
     //@returns string list of files in the specified directory

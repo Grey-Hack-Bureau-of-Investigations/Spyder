@@ -3,7 +3,8 @@ ChangeDirCMD = {
     "alias":"cd",
     "description":"Change the current working directory.",
     "short_desc":"Change the directory.",
-    "usage":"cd /",
+    "usage":"cd <directory>",
+    "examples": ["cd /home"],
     "args":[
         Arg.New("directory","path","d").Description("The directory to change to.").Required(true)
     ],

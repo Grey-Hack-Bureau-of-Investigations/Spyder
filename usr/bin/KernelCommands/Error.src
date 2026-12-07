@@ -3,7 +3,8 @@ ErrorCMD.name = "error"
 ErrorCMD.alias = "err"
 ErrorCMD.description = "The Error command is used to display the current system errors and their details."
 ErrorCMD.short_desc = "Display system errors."
-ErrorCMD.usage = "error [options]"
+ErrorCMD.usage = "error (--list [--details] | --id <id>)"
+ErrorCMD.examples = ["error --list", "error --id 1"]
 ErrorCMD.args = [
     Kwarg.New("list","bool","l").Description("Show all system errors and their details."),
     Kwarg.New("id","number","i").Description("The ID of the error to display details for."),

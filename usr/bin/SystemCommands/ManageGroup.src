@@ -3,7 +3,8 @@ GroupAddCmd = {
     "alias":"g+",
     "category":"system",
     "short_desc":"Add a new group to the system.",
-    "usage":"groupadd [user] [groupname]",
+    "usage":"groupadd <user> <group>",
+    "examples": ["groupadd alex editors"],
     "description":"Creates a new group on the system with the specified group name.",
     "args":[
         Arg.New("user","string").Info("The username of the user the group belongs to.").Required(true),
@@ -28,7 +29,8 @@ GroupDeleteCmd = {
     "alias":"g-",
     "category":"system",
     "short_desc":"Delete an existing group from the system.",
-    "usage":"groupdel [user] [groupname]",
+    "usage":"groupdel <user> <group>",
+    "examples": ["groupdel alex editors"],
     "description":"Deletes an existing group from the system with the specified group name.",
     "args":[
         Arg.New("user","string").Info("The username of the user the group belongs to.").Required(true),
@@ -53,7 +55,8 @@ GroupsCMD = {
     "alias":"g",
     "category":"system",
     "short_desc":"List all groups of a user.",
-    "usage":"groups [user]",
+    "usage":"groups <user>",
+    "examples": ["groups alex"],
     "description":"Lists all groups that the specified user belongs to.",
     "args":[
         Arg.New("user","string").Info("The username of the user to list groups for.").Required(true),

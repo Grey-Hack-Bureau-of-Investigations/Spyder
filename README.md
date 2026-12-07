@@ -1,5 +1,7 @@
 # Spyder
 
+[![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE)
+
 Spyder is a Multi-Purpose tool  for **Grey Hack**. 
 
 ## Build
@@ -809,3 +811,15 @@ In-game network session tooling.
 In-game network bounce management.
 
 </details>
+
+## License
+
+SPYDER is licensed under the **PolyForm Noncommercial License 1.0.0**.
+
+You are permitted to use, modify, fork, and redistribute SPYDER for noncommercial purposes, subject to the license terms.
+
+Commercial distribution, resale, and monetization of SPYDER or its derivative works are prohibited unless separately authorized by the copyright holder.
+
+Copyright © 2026 Grey Hack Bureau of Investigations.
+
+See [LICENSE](LICENSE) for the full license terms.

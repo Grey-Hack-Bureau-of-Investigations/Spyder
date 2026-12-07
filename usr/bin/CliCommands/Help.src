@@ -2,7 +2,8 @@ HelpCMD ={
     "name":"help",
     "alias":"?",
     "description":"get help for a command",
-    "usage":"help whois | ? whois",
+    "usage":"help [<command>]",
+    "examples": ["help cp", "? grep"],
     "requirements":[],
     "short_desc":"Get help for a command or list all commands. Shows information for parameters and usage.",
     "class":"Utility",
@@ -31,13 +32,50 @@ HelpCMD.__run__ = function(kernel,args)
     out = "<align=left><size=1.4em><"+Settings.OUTPUT.header + "><b>"+cmd_obj.name+"</b>"
     if cmd_obj.hasIndex("version") then out = out + " <"+Settings.OUTPUT.secondary + ">"+cmd_obj.version+"\n" else out = out + "\n"
     out = out + "<align=left><size=1.1em><"+Settings.OUTPUT.primary + ">"+cmd_obj.description+"\n\n"
-    out = out + "<align=left><size=1em><"+Settings.OUTPUT.feild + "><b>Usage:</b><"+Settings.OUTPUT.data + "> "+cmd_obj.usage+"\n"
+    if cmd_obj.hasIndex("usage") then
+        out = out + "<align=left><size=1em><"+Settings.OUTPUT.feild + "><b>Usage:</b>\n"
+        for syntax in cmd_obj.usage.split(char(10))
+            if syntax.trim != "" then out = out + "<"+Settings.OUTPUT.data + ">  <noparse>"+syntax.trim+"</noparse>\n\n"
+        end for
+    end if
+    arg_table = {}
+
     if cmd_obj.args != null and cmd_obj.args.len > 0 then
-        out = out + "<align=left><size=1.1em><"+Settings.OUTPUT.feild + "><b>Parameters:</b>\n"
         for arg in cmd_obj.args 
             if arg.name == "piped" then continue  // skip the piped argument as it is an internal flag not meant for users
-            out = out + "<size=1em><"+Settings.OUTPUT.data + "> <b>--"+arg.name+[""," / -"+arg.alias][arg.alias != null]+"</b>" +" ("+arg.type+")" +" : "+arg.description+"\n"
+            if arg.classID == "arg" then
+                label = "<"+arg.name+">"
+            else
+                label = "--"+arg.name
+                if arg.alias != null then
+                    alias = arg.alias
+                    if alias[0:1] == "-" then alias = alias[1:]
+                    label = label + " / -" + alias
+                end if
+            end if
+
+            arg_type = arg.type
+            if arg_type == "str" then arg_type = "string"
+            if arg_type != null and arg_type != "" and arg_type != "bool" and arg_type != "boolean" then
+                label = label + " (" + arg_type + ")"
+            end if
+            arg_table["<noparse>"+label+"</noparse>"] = arg.description
         end for
-    end if    
+    end if
+    if arg_table.len > 0 then
+        out = out + "<align=left><size=1.1em><"+Settings.OUTPUT.feild + "><b>Parameters:</b>\n"
+        out = out + "<size=1em>" + Utilities.table_print(arg_table, "|") + "\n"
+    end if
+    if cmd_obj.hasIndex("examples") then
+        examples = cmd_obj.examples
+        if examples isa string then examples = [examples]
+        if len(examples) > 0 then
+            out = out + "<align=left><size=1.1em><"+Settings.OUTPUT.feild + "><b>Examples:</b>\n"
+            for example in examples
+                out = out + "<size=1em><"+Settings.OUTPUT.data + ">  <noparse>"+example+"</noparse>\n"
+            end for
+            out = out + "\n"
+        end if
+    end if
     return {"output":out,"data":cmd_obj}
 end function

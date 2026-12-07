@@ -1,7 +1,8 @@
 MoveCMD = {
     "name":"move",
     "description":"Moves a file from one location to another.",
-    "usage":"move <source> <destination>",
+    "usage":"move <source> <destination> [<new_name>]",
+    "examples": ["move draft.txt /home/alex/docs final.txt"],
     "short_desc":"Moves a file.",
     "alias":"mv",
     "requirements":{"object":"file"},   

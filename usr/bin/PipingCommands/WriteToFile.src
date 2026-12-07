@@ -7,7 +7,8 @@ AppendFileCMD = {
     "hidden": true,
     "description": "Will only add new content to the existing file without overwriting the current content.",
     "short_desc":"Appends output to the specified file.",
-    "usage": "ps >> file.txt",
+    "usage": "<command> >> <output_file>",
+    "examples": ["ps >> processes.txt"],
     "args":[
         Kwarg.New("input","string","i").Description("The input data that will be appended to the file.").Required(false).Input(true),
         Arg.New("output_file","path","f").Description("The file to which the output should be appended."),
@@ -37,7 +38,8 @@ OverWriteFileCMD = {
     "hidden": true,
     "description": "Will overwrite the existing content of the specified file with the new content.",
     "short_desc":"Overwrites the specified file with new content.",
-    "usage": "ps > file.txt",
+    "usage": "<command> > <output_file>",
+    "examples": ["ps > processes.txt"],
     "args":[
         Kwarg.New("input","string","i").Description("The input data that will be appended to the file.").Required(false).Input(true),
         Arg.New("output_file","path","f").Description("The file to which the output should be appended."),
