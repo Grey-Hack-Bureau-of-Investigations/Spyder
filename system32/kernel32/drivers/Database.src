@@ -1,11 +1,4 @@
-/*
-    Update DATABASE for Columns and rows so that we have the following structure:
-        - DATABSE NAME - refers to the folder the files will be in
-        - TABLENAME - will be pulled from the files in the folder once they are all parsed, 
-        - COLUMNNAMES - The Record under what the data will be assigned to when storing or reading it. for example,
-            an entry after loading in the database the entries will be by row numbers 
-*/
-
+// @ignore-file unresolved-reference
 
 Database = {}
 Database.Data = {}

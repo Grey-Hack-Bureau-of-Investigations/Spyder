@@ -73,7 +73,6 @@ HackEngine = {}
         target.lan = system.lan
         target.is_router = false
         
-        if target.lan[-3:] == "1.1" or target.lan[-3:]=="0.1" then target.is_router = true
         target.port = -1
         self.targets.push(target)
         self.CurrentTarget = target
@@ -83,22 +82,14 @@ HackEngine = {}
 
     HackEngine.RemoteTarget = function(ip,port=0,system)
         if self.sanity isa Error then return self.sanity end if
-        if ip == null or ip == "" then return Error.New("InvalidArgument","IP is required for remote target.","HackEngine.RemoteTarget") end if
-        if port == null then return Error.New("InvalidArgument","Port is required for remote target.","HackEngine.RemoteTarget") end if
-        if system == null then system = self.system end if
+        if system == null then system = self.system
+        normalized = NetsessionMaster.NormalizeTarget(ip,port,system,self.metaxploit)
+        if normalized isa Error then return normalized
         target = self._target()
         target.type = "remote"
-        target.ip = ip
-        router = get_router(ip)
-        if router == null then return Error.New("InvalidRouter","Failed to get the router of the remote targtet","HackEngine.RemoteTarget")
-        target.lan = Router.ResolveRemotePort(router, ip, port)
-        if target.lan isa Error then target.lan = router.local_ip
-        
-        target.is_router = false
-        if target.lan[-3:] == "1.1" or target.lan[-3:]=="0.1" then target.is_router = true 
-        if target.port == 0 then target.is_router = true
-        target.port = val(port)
-        target.system = system
+        for key in normalized.indexes
+            target[key] = normalized[key]
+        end for
         self.targets.push(target)
         self.CurrentTarget = target
         self._debug("selected remote target (" + str(len(self.targets)) + " registered)")
@@ -123,6 +114,8 @@ HackEngine = {}
             if lib == null then return Error.New("LoadError","Failed to load local library from path: "+target.path,"HackEngine.LoadTarget") 
             metalib = NewMetaLib(self.metaxploit,lib,target.system,target.path)
             metalib.method = "loadlib"
+            name = str(metalib.name).lower
+            target.is_router = name == "kernel_router" or name == "kernel_router.so"
             target.meta_lib = metalib
             self.CurrentTarget = target
             return metalib

@@ -33,6 +33,16 @@ Net.connection_data = {"ip":false,"lan":false,"port":false} // Data for netsessi
 Net.dump = false // Stores the dumped library metadata of the connected session and lib 
 Net.session = {"connection":false,"connection_data":false} // uppon connection the session object will be stored here as self.session.connection the data will be under self.session.connection_data
 Net.metalib = null
+Net.New = function()
+    n = new Net
+    n.metaxploit = {}
+    n.session_source = {}
+    n.connection_data = {}
+    n.session = {"connection":false,"connection_data":false}
+    n.dump = false
+    n.metalib = null
+    return n
+end function
 Net.get_connected = function
     if not self.session.connection then return Error.New("NetError","No active session found.","get_conn")
     return get_num_conn_gateway(self.session.connection)
@@ -70,14 +80,21 @@ Net.get_lib = function
     metalib["type"] = typeof(lib)
     metalib["version"] = version(lib)
     metalib["method"] = "net_session"
+    metalib["port"] = self.session.connection_data.port
+    metalib["metaxploit"] = self.metaxploit
+    metalib["connect_ip"] = self.session.connection_data.connect_ip
+    self.metalib = metalib
     self.dump = metalib
     return metalib
 end function
 Net.show_details = function
     if not self.session.connection then return Error.New("NetError","No active session found.","show_details")    
     to_out = "\n"
+    to_out += "Connect IP: " + self.session.connection_data.connect_ip + "\n"
     to_out += "IP: " + self.session.connection_data.ip + "\n"
-    to_out += "LAN: " + self.session.connection_data.lan + "\n"
+    lan = self.session.connection_data.lan
+    if lan == "" then lan = "Unknown"
+    to_out += "LAN: " + lan + "\n"
     to_out += "Port: " + val(self.session.connection_data.port) + "\n"
     to_out += "Time: " + self.session.connection_data.time + "\n"
     to_out += "Library: " + lib_name(self.dump["lib"]) + " v" + version(self.dump["lib"]) + "\n"
@@ -102,36 +119,78 @@ NetsessionMaster.session_exists = function(id)
     return Cloud.NetSessions.hasIndex(id)
 end function
 
-NetsessionMaster.create_session = function(metaxploit: map,target: map, system: Shell)
-    if metaxploit == false then return Error.New("InvalidArgument","Metaxploit instance is required","NetsessionMaster.create_session") end if
-    ip = target.ip 
-    if ip == null or ip == false and target.lan != false or target.lan == null then
-        ip = target.lan
+// Normalize only; router visibility must not determine whether a target is valid.
+NetsessionMaster.NormalizeTarget = function(ip,port,system,metaxploit=null)
+    if not ip isa string then return Error.New("InvalidArgument","Target IP is required.","NormalizeTarget")
+    if not is_valid_ip(ip) then return Error.New("InvalidArgument","Invalid target IP.","NormalizeTarget")
+    if port == null or port == "" then port = 0
+    if not port isa number and not port isa string then return Error.New("InvalidArgument","Invalid port.","NormalizeTarget")
+    if port isa string then
+        if port.len == 0 then port = "0"
+        for c in port
+            if "0123456789".indexOf(c) == null then return Error.New("InvalidArgument","Invalid port.","NormalizeTarget")
+        end for
+    end if
+    if port isa string then port = val(port)
+    if port < 0 or port > 65535 or port != floor(port) then return Error.New("InvalidArgument","Invalid port.","NormalizeTarget")
+    target = {"connect_ip":ip,"ip":ip,"lan":"","port":port,"scope":"WAN","resolved":false,"is_router":false,"system":system}
+    if is_lan_ip(ip) then
+        target.scope = "LAN"
+        target.lan = ip
         target.ip = system.ip
-    end if
-    port = target.port or 0
-
-    if target.lan == 0 or target.lan == null then 
-        router = get_router(ip)
-        if router == null then return Error.New("InvalidRouter","Failed to get the router of the remote targtet","HackEngine.RemoteTarget")
-        if is_lan_ip(ip) then
-            target.lan = ip
-            target.ip = public_ip(router)
+        if metaxploit isa map then
+            if metaxploit.hasIndex("ip") then target.ip = metaxploit.ip
         end if
-        
-        target.lan = Router.ResolveRemotePort(router, ip, port)
-        logger.debug("Resolved target LAN: "+target.lan, "NetsessionMaster")
-        if target.lan isa Error then target.lan = router.local_ip
-    end if 
-    
-    id = md5(target.ip+target.lan+target.port)
-
-    if NetsessionMaster.session_exists(id) then
-        logger.debug("Session already exists for target: "+target.ip+":"+val(target.port) + " Returning Existing Session", "NetsessionMaster")
-        return Cloud.NetSessions[id]
+        target.resolved = true
     end if
+    return target
+end function
 
-    net_session = new Net 
+NetsessionMaster.ResolveTarget = function(target)
+    if target.scope == "LAN" then return target
+    router = get_router(target.connect_ip)
+    if router == null or router isa string then return target
+    if typeof(router) != "router" then return target
+    if target.port == 0 then
+        lan = router.local_ip
+    else
+        lan = Router.ResolveRemotePort(router,target.connect_ip,target.port)
+    end if
+    if lan isa string then
+        if is_lan_ip(lan) then
+            target.lan = lan
+            target.resolved = true
+        end if
+    end if
+    return target
+end function
+
+NetsessionMaster.create_session = function(metaxploit: map,target: map, system: System)
+    if not metaxploit then return Error.New("InvalidArgument","Metaxploit instance is required","NetsessionMaster.create_session")
+    if not metaxploit.hasIndex("lib") or not metaxploit.lib then return Error.New("InvalidArgument","Metaxploit library is required","NetsessionMaster.create_session")
+    ip = target.ip
+    if target.hasIndex("connect_ip") then
+        ip = target.connect_ip
+    else if ip == null or ip == false or ip == "" then
+        ip = target.lan
+    end if
+    normalized = NetsessionMaster.NormalizeTarget(ip,target.port,system,metaxploit)
+    if normalized isa Error then return normalized
+    for key in normalized.indexes
+        target[key] = normalized[key]
+    end for
+    id = md5([str(system.uuid),str(system.user),str(metaxploit.ip),str(metaxploit.lan),str(metaxploit.path),ip,str(target.port)].join("|"))
+    if NetsessionMaster.session_exists(id) then
+        cached = Cloud.NetSessions[id]
+        if cached.session.connection and cached.dump then
+            for key in ["ip","lan","port","connect_ip","scope","resolved","is_router"]
+                target[key] = cached.session.connection_data[key]
+            end for
+            return cached
+        end if
+    end if
+    target = NetsessionMaster.ResolveTarget(target)
+    net_session = Net.New()
     session = net_use(metaxploit.lib, ip, val(target.port))
     if session == null then
         return Error.New("NetError","Failed to create network session.","NetsessionMaster.create_session")
@@ -149,6 +208,10 @@ NetsessionMaster.create_session = function(metaxploit: map,target: map, system: 
         "ip": target.ip,
         "lan": target.lan,
         "port": val(target.port),
+        "connect_ip": target.connect_ip,
+        "scope": target.scope,
+        "resolved": target.resolved,
+        "is_router": false,
         "time": current_date
     }
     net_session.session_source = {
@@ -159,7 +222,12 @@ NetsessionMaster.create_session = function(metaxploit: map,target: map, system: 
     }
     logger.debug("Session source: "+system.ip+"@"+system.lan+" user: "+system.user+" name: "+system.name, "NetsessionMaster")
 
-    net_session.get_lib()
+    dumped = net_session.get_lib()
+    if dumped isa Error then return dumped
+    name = str(dumped.name).lower
+    target.is_router = name == "kernel_router" or name == "kernel_router.so"
+    net_session.session.connection_data.is_router = target.is_router
+    net_session.connection_data = net_session.session.connection_data
     Cloud.NetSessions[id] = net_session
     return net_session
 end function

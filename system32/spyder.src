@@ -1,7 +1,7 @@
 // @ignore-file unresolved-reference
 // Current Dev Date: 2026-12-7
 #include "fatcs.src"
-_Version_ = "v0.2.1"
+_Version_ = "v0.2.5"
 _LOGO_ = "<size=20><#FF5555>──────<#FF4149>──────<#F52D3D>──────<#EB1933>──────<#D90D29>──────<#C90020>───\n"
 _LOGO_ += "<line-height=90%>"
 _LOGO_ += "<cspace=-1><#FF5555> ▄████▄ <#FF4149>█████▄ <#F52D3D>██  ██ <#EB1933>█████▄ <#D90D29>███████ <#C90020>█████▄<br>"

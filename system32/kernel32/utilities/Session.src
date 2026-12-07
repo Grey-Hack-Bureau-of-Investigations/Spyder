@@ -427,6 +427,12 @@ System = {
 
     end function
 
+    System.load_from_kernel = function 
+        self.local_router = get_router 
+        self.Importcritical
+        self.ImportMetaLibs
+    end function
+
     // pass the self of system into gco.__load__ then in rce run get_custom_object.__load__ 
     System.Initate = function
         // metalib loader

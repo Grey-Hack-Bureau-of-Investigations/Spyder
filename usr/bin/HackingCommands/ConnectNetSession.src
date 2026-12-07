@@ -17,17 +17,11 @@ ConnectNetSession_CMD.__run__ = function(system,args)
 
     if not system isa System then return Error.New("SystemError","Invalid system object","Lmap")
     if not system.Libraries.metaxploit then return Error.New("SystemError","Missing required libraries","Lmap")
-    // Implement the logic to connect to the network session here
-    target = {"ip":target_ip,"lan":0,"port":target_port}
-    if is_lan_ip(target_ip) then 
-        target.lan = target_ip
-        target.ip = ""
-    end if 
+    target = NetsessionMaster.NormalizeTarget(target_ip,target_port,system,system.Libraries.metaxploit)
+    if target isa Error then return target
 
     session = NetsessionMaster.create_session(system.Libraries.metaxploit, target, system)
     if session isa Error then return session 
     out = session.show_details
     return {"output": out, "data": session}
 end function
-
-

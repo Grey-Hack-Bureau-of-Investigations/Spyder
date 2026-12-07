@@ -25,6 +25,9 @@ Router.Firewall = null
 
 Router.New = function(router_or_ip: string|map,local=false,ip=null) 
     router = new Router
+    router.main_ports = {}
+    router.devices = {}
+    router.sub_routers = {}
     if router_or_ip isa string then 
         ip = router_or_ip
         modem = get_router(ip)
@@ -295,8 +298,8 @@ Router.ResolveRemotePort = function(router=null, ip=null, port_number)
     if router == null then router = self.modem 
     if ip == null or ip == "" then ip = router.public_ip
     if port_number == null then return Error.New("InvalidArgument","Port number is required.","Router.ResolvePort") 
-    ports = device_ports(router, ip)
-    if ports isa string then return Error.New("ResolveError","No ports found for device.","Router.ResolvePort") 
+    ports = router.used_ports
+    if ports == null or not ports isa list then return Error.New("ResolveError","No ports found for device.","Router.ResolvePort") 
     for port in ports
         if port == null then continue
         if port.port_number == val(port_number) then return port.get_lan_ip
@@ -309,7 +312,7 @@ Router.ResolveLocalPort = function(router=null, ip=null, port_number)
     if ip == null or ip == "" then ip = router.local_ip
     if port_number == null then return Error.New("InvalidArgument","Port number is required.","Router.ResolveLocalPort") 
     ports = device_ports(router, ip)
-    if ports isa string then return Error.New("ResolveError","No ports found for device.","Router.ResolveLocalPort") 
+    if ports == null or not ports isa list then return Error.New("ResolveError","No ports found for device.","Router.ResolveLocalPort") 
     for port in ports
         if port == null then continue
         if port.port_number == val(port_number) then return port.get_lan_ip

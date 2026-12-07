@@ -32,12 +32,68 @@ BruteForce.__brute_user__ = function(session,user,hydra,set)
         hydra.TestCases.Shell.user = user
         hydra.testcase = @hydra.TestShell
         hydra.TestCases.Shell.set_gco = true
-        get_custom_object.Hydra = hydra 
-        rce = session.Shell.rce("get_custom_object.Hydra.run")
+        // Use the public IP and username as the credential lookup key.
+        key = session.ip + "@" + user
+        cached = []
+        db = false
+        if Kernel.__inits__.database then
+            er = Kernel.Database.load_or_create("Credentials", "Cracked", ["user","password"])
+            if er isa Error then
+                logger.debug(er.msg, "BruteForce")
+            else
+                db = true
+                records = Kernel.Database.find("Credentials", "Cracked", {"user":key})
+                if records isa Error then
+                    logger.debug(records.msg, "BruteForce")
+                else
+                    for record in records.values
+                        if record.password isa string then cached.push(record.password)
+                    end for
+                end if
+            end if
+        end if
+
+        if get_custom_object.hasIndex("__hydra__") then get_custom_object.remove("__hydra__")
+        get_custom_object.Hydra = hydra
+        get_custom_object.__hydra_cached__ = cached
+        // Test cached passwords on the same in-game host as Hydra.
+        loader = "
+        h = get_custom_object.Hydra
+        for password in get_custom_object.__hydra_cached__
+            shell = get_shell(h.TestCases.Shell.user,password)
+            if typeof(shell) == ""shell"" then
+                get_custom_object.__hydra__ = {""shell"":shell,""password"":password}
+                exit(""Cached credential accepted"")
+            end if
+        end for
+        h.run
+        "
+        rce = session.Shell.rce(loader)
+        get_custom_object.remove("__hydra_cached__")
+        result = null
+        if get_custom_object.hasIndex("__hydra__") then
+            result = get_custom_object.__hydra__
+            get_custom_object.remove("__hydra__")
+        end if
         if rce isa Error then return rce.trace("BruteForceCMD")
-        if not get_custom_object.hasIndex("__hydra__") then return Error.New("HydraFailure","Failed to find user password","BruteForce")
-        result = get_custom_object.__hydra__
-        if result.shell and typeof(result.shell) == "shell" then 
+        if result == null then return Error.New("HydraFailure","Failed to find user password","BruteForce")
+        if result.shell and typeof(result.shell) == "shell" then
+            if db and result.hasIndex("password") then
+                if result.password isa string then
+                    er = Kernel.Database.update_where("Credentials", "Cracked", {"user":key}, {"password":result.password})
+                    if er isa Error then
+                        logger.debug(er.msg, "BruteForce")
+                    else
+                        if er == 0 then er = Kernel.Database.add_records("Credentials", "Cracked", {"user":key,"password":result.password})
+                        if er isa Error then
+                            logger.debug(er.msg, "BruteForce")
+                        else
+                            er = Kernel.Database.save_database("Credentials")
+                            if er isa Error then logger.debug(er.msg, "BruteForce")
+                        end if
+                    end if
+                end if
+            end if
             shell = Shell.New(result.shell)
             if shell isa Error then return shell.trace("BruteForce")
             session = Sessions.New(shell)

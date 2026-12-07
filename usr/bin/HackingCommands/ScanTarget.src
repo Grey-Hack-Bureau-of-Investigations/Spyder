@@ -10,7 +10,7 @@ ScanTargetCMD = {
         //Kwarg.New("lib","path","l").Info("Local Library to scan"),
         //Kwarg.New("ip","ip","i").Info("IP address of the target").Default(""),
         Arg.New("target","ip|path").Info("Target to scan, ip or local lib path"),
-        Kwarg.New("port","int","p").Info("Port of the target").Default(""),
+        Kwarg.New("port","int","p").Info("Port of the target").Default(0),
         Kwarg.New("no_ask","bool","n").Info("Do not ask about return data, etc.").Default(false),
         Kwarg.New("no_select","bool","s").Info("Wont Prompt for exploit selection after scan completion").Default(false),
         Kwarg.New("extra","string","e").Info("Extra arguments for the scan to specifiy bounce ip or password for overflow").Default("")

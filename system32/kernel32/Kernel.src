@@ -195,8 +195,8 @@ if not globals.hasIndex("Kernel") or globals["Kernel"] == null then
         end if
         system = System.import(Kernel.Shell,3,Kernel.Libraries,apt)
         system.AptClient.__init__(system)
-
-
+        system.load_from_kernel
+        
         Kernel.System = system
         Kernel.System.Libraries = Kernel.Libraries
         Kernel.System.Services = Kernel.Services
