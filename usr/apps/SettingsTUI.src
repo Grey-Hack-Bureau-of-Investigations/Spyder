@@ -53,8 +53,7 @@ SettingsApp.edit_sub = function
     key = self.sub_menu.indexes[self.sub_menu_cursor]
 
     item = self.sub_menu[key]
-    print("When entering colors ensure to include the '#' symbol for hex")
-    
+    print("<sub><#fff>When entering colors ensure to include the '#' symbol for hex")
     if item[0] == "#" then 
         print("Current value: <" + item + "> "+item)
     end if  
@@ -95,9 +94,7 @@ SettingsApp.display = function(text)
     if logger.stdbg then
         text = text + self.main_menu_cursor + " : "+ self.sub_menu_cursor + " : "+ self.current_menu + "\n"
     end if
-    wait(0.1)
-    print(text, 1)
-    input = user_input(" "+char(0),0,1,0)
+    input = user_input(print(text,1)+" ", 0,1,0,0)
     if input == "Escape" then 
         if self.current_menu == "sub" then
             self.current_menu = "main"
@@ -114,7 +111,7 @@ SettingsApp.display = function(text)
         return 
     end if
 
-    if input == "" or input == "RightArrow" then
+    if input == "" or input == "RightArrow" or input == "Enter" then
         if self.current_menu == "main" then
             self.current_menu = "sub"
             logger.debug("Switching to sub menu: " + self.main_menu_cursor + " : " + self.sub_menu_cursor + " : " + self.current_menu, "SettingsApp")
@@ -148,15 +145,14 @@ SettingsApp.display = function(text)
             self.current_menu = "main"
         end if
     end if
-
     // pos checks 
-    
 end function        
 
 SettingsApp.Exit = function()
     if not self.saved then
         // Prompt the user to save changes before exiting
-        input = user_input("Warning: You have unsaved changes. \nDo you want to save them? (y/n): ").lower
+        input = user_input("Warning: You have unsaved changes. \nDo you want to save them? (y/n): ",0,0,0).lower
+        
         if input == "y" then
             logger.debug("Saving settings to TOML file at path: " + Kernel.SettingPath, "SettingsApp")
             toml = Toml.New(Kernel.SettingPath)
@@ -172,3 +168,7 @@ SettingsApp.Exit = function()
     end if
     return "Settings Saved"
 end function
+
+
+
+// * INDEX ERROR. 

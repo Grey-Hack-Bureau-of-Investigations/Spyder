@@ -2,20 +2,46 @@
 /*
 Responsible for getting input from the user and displaying output. 
 Command Piping is handled here, as well as the delegation of command parsing to the Argparse module and command execution to the CommandLoader.
-
-
 */
 #include "../assets.src/settings_settings.src"
 
 Interface = {}
 Interface.CLI = {}
-Interface.CLI.Kernel ="<line-height=95%><b><font=""LiberationSans SDF""><{CLINAME}>┌──[<{CLIUSR}>{USR}•{NAME}<{CLINAME}>]──[{DIR}]<br>└──{CLISTATUS} <{CLIINPUT}>"
-Interface.CLI.Session ="<line-height=95%><b><font=""LiberationSans SDF""><{CLINAME}>┌──[<{CLIOBJ}>{OBJ} • <{CLINAME}>{NAME}]──[<{CLIUSR}>{USR}@{LAN}<{CLINAME}>]──[{DIR}]<br>└──{CLISTATUS} <{CLIINPUT}>"
+
+Interface.CLI.Kernel = Settings.CLI.kernel_style
+Interface.CLI.System = Settings.CLI.system_style
+Interface.CLI.Session = Settings.CLI.session_style
+
 Interface.CLI.type = function(session)
+
+    Interface.CLI.Kernel = Kernel.Settings.CLI.kernel_style
+    Interface.CLI.System = Kernel.Settings.CLI.system_style
+    Interface.CLI.Session = Kernel.Settings.CLI.session_style
+
+
     if session.uuid != Kernel.System.uuid then
-        return Interface.CLI.Session
+        if session isa System then
+            if Kernel.Settings.CLI.hasIndex(Interface.CLI.System) then 
+                return Kernel.Settings.CLI[Interface.CLI.System] 
+            else 
+                return Kernel.Settings.CLI.style2
+            end if 
+        else if session isa Session then
+            if Kernel.Settings.CLI.hasIndex(Interface.CLI.Session) then 
+                return Kernel.Settings.CLI[Interface.CLI.Session] 
+            else 
+                return Kernel.Settings.CLI.style3
+            end if
+        end if
+        return Kernel.Settings.CLI.style2
+    else if session.uuid == Kernel.System.uuid then
+        if Kernel.Settings.CLI.hasIndex(Interface.CLI.Kernel) then 
+            return Kernel.Settings.CLI[Interface.CLI.Kernel] 
+        else 
+            return Kernel.Settings.CLI.style1
+        end if
     else 
-        return Interface.CLI.Kernel
+        return Kernel.Settings.CLI[Interface.CLI.Kernel]
     end if
 end function
 
@@ -45,18 +71,25 @@ Interface._vars_ = function(session)
         uc = Kernel.Settings.CLI.guest
     end if
 
+    cli_status = ""
+    if Kernel.Settings.INPUTS.hasIndex(session.type) then
+        cli_status = Kernel.Settings.INPUTS[session.type]
+    else 
+        cli_status = "~?"
+    end if
+
     return {
         "NAME":session.name,
         "LAN":session.lan,
         "OBJ":session.type,
         "USR":session.user,
         "DIR":session.dir,
-        "CLINAME":topline,
-        "CLILAN":topline,
-        "CLIOBJ":topline,
+        "CLINAME":Kernel.Settings.CLI.CLINAME,
+        "CLILAN":Kernel.Settings.CLI.CLILAN,
+        "CLIOBJ":Kernel.Settings.CLI.CLIOBJ,
         "CLIUSR":uc,
-        "CLISTATUS":Settings.INPUTS[session.type],
-        "CLIINPUT":Settings.CLI.input
+        "CLISTATUS":cli_status,
+        "CLIINPUT":Kernel.Settings.CLI.input
     }
 end function
 
@@ -65,6 +98,9 @@ Interface.command_line = function(session)
     // delete after testing 
     //logger.debug("CLI vars: " + Utilities.pretty_print(data, 2), "Interface")
     cli = self.CLI.type(session)
+    if cli == null then
+        cli = Kernel.Settings.CLI.style1
+    end if
     for set in data
         cli = cli.replace("{"+set.key+"}", set.value)
     end for

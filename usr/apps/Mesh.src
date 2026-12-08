@@ -117,6 +117,7 @@ MeshApp = {
     "primary": "#00D4FF",
     }
 }
+
 MeshApp.Logo = "
 <#00D4FF>███╗   ███╗<#00DDF0>███████╗<#00E6D9>███████╗<#00FF66>██╗  ██╗
 <#00D4FF>████╗ ████║<#00DDF0>██╔════╝<#00E6D9>██╔════╝<#00FF66>██║  ██║
@@ -269,7 +270,6 @@ MeshApp.discover_switch = function(ip)
     return self.register_router(self.add_device(ip,0,"switch"),r)
 end function
 
-
 MeshApp.register_router = function(id,router)
     if not self.FoundDevices.hasIndex(id) then return self.error("IDError","Unknown device")
     if router == null then return self.error("RouterError","Missing router")
@@ -400,7 +400,6 @@ MeshApp.summary = function
     print("<#CBD5E1>Registered Sessions: <#00FF66>"+len(self.Connections))
     print("<#00FF66>Ready to Connect...")
 end function
-
 MeshApp.register_session = function(id,computer)
     if not self.FoundDevices.hasIndex(id) then return self.error("IDError","Unknown device")
     if typeof(computer)!="computer" then return self.error("SessionError","Expected computer object")
@@ -578,11 +577,13 @@ MeshApp.list_directory = function(id,path,show=true)
     return result
 end function
 
-MeshApp.print_file = function(r)
+MeshApp.print_file = function(r,mute)
     state=""
     if not r.available then state=" <#64748B>[STALE]"
     color=self.FileTypes[r.type]
-    print("<#94A3B8>["+r.session_id+"] <#64748B>"+r.lan+ "<"+color+"> "+ r.path+" <#B8C5D6>"+r.permissions+" " + r.mod +" " + state )
+    text = ("<#94A3B8>["+r.session_id+"] <#64748B>"+r.lan+ "<"+color+"> "+ r.path+" <#B8C5D6>"+r.permissions+" " + r.mod +" " + state )
+    if not mute then print(text)
+    return text
 end function
 
 MeshApp.index_stats = function
@@ -727,23 +728,41 @@ end function
 MeshApp.cmd_cat = function(app,args)
     if len(args)==0 then return app.error("ArgumentError","cat <file> [<id>]")
     file = args[0]
-    if len(args) == 2 then 
-        ids = app.parse_ids(args[1],app.FoundDevices.indexes)
-        if app.failed(ids) then return ids
+    ids = app.Connections.indexes
+    inp = {"path":null,"sessions":null,"rgx":false}
+
+    if len(args) >= 2 then 
+        for arg in args
+            if is_match(arg,"([0-9]+|all)") then
+                ids = app.parse_ids(arg,app.FoundDevices.indexes)
+                if app.failed(ids) then return ids
+                inp.sessions=ids
+            else if arg=="-r" then 
+                inp.rgx=true
+            else 
+                inp.path=arg
+            end if
+        end for
     else 
-        ids = app.Connections.indexes
-    end if
+        inp.path=args[0]
+    end if 
+    
+    rgx = inp.rgx
+    ids = inp.sessions
+    key = inp.path
     out = ""
     idx =app.MasterDisk.Files.values 
+
+    if not rgx then key = esc(key)
     for file in idx 
         if not ids.hasIndex(file.session_id) then continue
-        if file.path != args[0] then continue 
+        if not is_match(file.path,key) then continue 
         if file.is_binary or file.is_folder then 
             continue
         end if
         out += file.session_id + " : " + file.lan + " : "+file.path+"\n" + file.file.get_content
     end for
-    print(out)
+    print(out) 
     return true
 end function
 
@@ -918,25 +937,53 @@ MeshApp.cmd_index = function(app,args)
     end if
     return app.error("ArgumentError","index [stats]")
 end function
-MeshApp.cmd_find = function(app,args)
+
+esc=function(x)
+    return x.replace("(?=\\|\.|\+|\*|\?|\^|\$|\(|\)|\[|\]|\{|\}|\|)","\")
+end function
+
+MeshApp.cmd_find = function(app,args,is_helping)
     kind=lower(args[0])
     fields={"name":"Name","type":"Type","session":"Session"}
     if not fields.hasIndex(kind) then return app.error("ArgumentError","find name|type|session value")
     key=lower(args[1])
+    if key[0] == "*" then 
+        key = key[1:]
+    else 
+        key = esc(key)
+    end if 
+
     if kind=="session" then
         key=app.one_id(args[1],app.FoundDevices.indexes)
         if app.failed(key) then return key
     end if
-    idx=app.MasterDisk.Indexes[fields[kind]]
-    if not idx.hasIndex(key) then
-        print("No matches")
-        return true
-    end if
-    for file_id in idx[key].indexes
-        app.print_file(app.MasterDisk.Files[file_id])
+    
+    idx=app.MasterDisk.Files.values
+    ms = []
+
+
+    for file in idx
+
+        if kind == "name" and is_match(file.name,key) then 
+            ms.push(file)
+        else if kind == "type" and kind == file.type then
+            ms.push(file)
+        else if kind == "path" and is_match(file.path,key) then
+            ms.push(file)
+        else if kind == "session" and file.session == key then
+            ms.push(file)
+        end if
+    end for 
+    
+    if is_helping then return ms
+    out = ""
+    for file in ms
+        out += app.print_file(file,true) + "\n"
     end for
+    print out
     return true
 end function
+
 MeshApp.cmd_local = function(app,args)
     shell=get_shell
     c=shell.host_computer
@@ -1011,8 +1058,8 @@ MeshApp.register_commands = function
     self.add_command("tree","tree [id]","Display inventoried device subtree",1,1,@self.cmd_tree)
     self.add_command("ls","ls [id] [dir]","List and index a directory",2,2,@self.cmd_ls)
     self.add_command("index","index [stats]","Show file catalog statistics",0,1,@self.cmd_index)
-    self.add_command("find","find name|type|session [value]","Search catalog metadata",2,2,@self.cmd_find)
-    self.add_command("cat","cat [file] [id]","Display file contents",1,2,@self.cmd_cat)
+    self.add_command("find","find name|type|session [value]","Search catalog metadata.Search via regex by prepending * to the value ex. *^/home/[^/]+/chat",2,2,@self.cmd_find)
+    self.add_command("cat","cat [file] [id] [-r]","Display file contents, -r enables regex matching",1,2,@self.cmd_cat)
     self.add_command("clog","clog [ids|all]","Clear log for specified devices",1,1,@self.cmd_clog)
     self.add_command("status","status","Network summary",0,0,@self.cmd_status)
     self.add_command("debug","debug on|off","Toggle debug output",1,1,@self.cmd_debug)

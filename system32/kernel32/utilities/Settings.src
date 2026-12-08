@@ -81,9 +81,23 @@ Settings.CLI.system = "#FF8000"
 Settings.CLI.session = "#FF0040"
 Settings.CLI.bottomline = "#FF4149"
 Settings.CLI.input = "#C90020"
+
+
+Settings.CLI.style1 ="<line-height=95%><b><font=""LiberationSans SDF""><{CLINAME}>┌──[<{CLIUSR}>{USR}•{NAME}<{CLINAME}>]──[{DIR}]<br>└──{CLISTATUS} <{CLIINPUT}>"
+Settings.CLI.style2 = "<line-height=95%><b><font=""LiberationSans SDF""><{CLINAME}>┌──[<{CLIOBJ}>{OBJ} • <{CLINAME}>{NAME}]──[<{CLIUSR}>{USR}@{LAN}<{CLINAME}>]──[{DIR}]<br>└──{CLISTATUS} <{CLIINPUT}>"
+Settings.CLI.style3 = "<line-height=95%><b><font=""LiberationSans SDF""><{CLINAME}>┌──[<{CLIOBJ}>{OBJ} • <{CLIUSR}>{USR}@{LAN}<{CLINAME}>]──[{DIR}]<br>└──{CLISTATUS} <{CLIINPUT}>"
+Settings.CLI.style4 ="<b><font=""LiberationSans SDF""><sub><size=25px><voffset=-1.em><pos=0px><b><{CLINAME}>{NAME}  <{CLILAN}>({LAN})<{CLIOBJ}> • {OBJ} 	\n<{CLIUSR}>{USR}:{DIR} {CLISTATUS} <{CLIINPUT}>"
+
+Settings.CLI.kernel_style = "style1"
+Settings.CLI.session_style = "style2"
+Settings.CLI.system_style = "style3"
+Settings.CLI.CLINAME = "#FF5555"
+Settings.CLI.CLILAN = "#FF5555"
+Settings.CLI.CLIOBJ = "#FF5555"
 Settings.CLI.rootuser = "#FF0000"
 Settings.CLI.user = "#00FF00"
 Settings.CLI.guest = "#FFFF00"
+
 
 //[OUTPUT]
 Settings.OUTPUT = {}
