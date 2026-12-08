@@ -52,3 +52,16 @@ LAN,OBJ,USR,DIR are ENV chars so they need {} not <>.
 WARNING: Failing to configure the settings properly might cause a crash so try to avoid messing this part up. 
 
 </details>
+
+<details>
+<summary>Update 0.2.8</summary>
+
+- Added the `targets` command to browse cached scan results. You can group records by public IP, filter by public or LAN IP or by target type, inspect or remove individual records by ID, and clear the cache with confirmation.
+- Scan results with an associated target are now cached under numeric IDs. Repeat results for the same target type, permissions, public IP, LAN IP, and port share one cache entry.
+- Scan reports now use defaults for missing metadata and can still be generated when the database is unavailable.
+- `sessions --kill <id>` now removes a session from the list and protects the currently active session from removal.
+- Fixed `ifconfig` so it can display network information on Wi-Fi-only systems. Static IP changes still require Ethernet, and the interface check now accepts either `eth0` or `eth1`.
+
+Session startup from cached targets and bulk session removal are still in development.
+
+</details>

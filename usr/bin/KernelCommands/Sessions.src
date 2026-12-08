@@ -25,7 +25,8 @@ Sessions_CMD = {
         Kwarg.New("list","bool","l").Info("List all active sessions"),
         Kwarg.New("kill","number","k").Info("Kill the session with the specified ID"),
         Kwarg.New("info","number","i").Info("See info about the specified session"),
-        Kwarg.New("switch","number","s").Info("Switch to the specified session ID")
+        Kwarg.New("switch","number","s").Info("Switch to the specified session ID"),
+        Kwarg.New("remove","list").Info("Remove the specified session ID's from the active list.")
     ]
 }
 Sessions_CMD._normalize_ids = function
@@ -86,6 +87,27 @@ end function
 Sessions_CMD._session_type = function(target)
     if target.hasIndex("ClassValue") then return ["potato","session","system","kernel"][target.ClassValue]
     return "session"
+end function
+
+Sessions_CMD._kill = function(target)
+    if target.hasIndex("uuid") then
+        uuid = target.uuid
+        if Cloud.Sessions.hasIndex(uuid) then
+            r = remove(Cloud.Sessions, uuid)
+            if r != true then
+                return Error.New("OperationFailed","Failed to remove session.","Sessions_CMD._kill")
+            end if
+            return "Removed :)"
+        else 
+            return Error.New("OperationFailed","Session not found.","Sessions_CMD._kill")
+        end if
+    else
+        return Error.New("InvalidArgument","Target is invalid for session removal.","Sessions_CMD._kill")
+    end if
+end function
+
+Sessions_CMD._remove = function(targets)
+    
 end function
 
 Sessions_CMD._format_info = function(target)
@@ -151,7 +173,12 @@ Sessions_CMD.__run__ = function(session, args)
         out = "Switched to session ID "+target.id+" ("+target.uuid+")"
         return {"output":out,"data":target,"update":true}
     else if args.kill then
-        return {"output":"Feature in progress "+args.kill,"data":args.kill}
+        target = Sessions_CMD._find_by_id(args.kill)
+        if target == "" or target == null then return Error.New("NotFound","Session ID "+args.kill+" was not found","Sessions_CMD")
+        if target.uuid == Cloud.ActiveSession.uuid then return Error.New("InputError","Cannot kill the active session.","Sessions_CMD")
+        error = Sessions_CMD._kill(target)
+        if error isa Error then return error 
+        return {"output":error,"data":true}
     else if args.info then
         target = Sessions_CMD._find_by_id(args.info)
         if target == "" or target == null then return Error.New("NotFound","Session ID "+args.info+" was not found","Sessions_CMD")

@@ -1,0 +1,134 @@
+// @ignore-file unresolved-reference
+TargetBrowserCMD = {
+    "name":"targets",
+    "alias":"targets",
+    "description":"Browse and manage cached scan records",
+    "short_desc":"Browse cached targets",
+    "usage":"targets [-l] [-i <id>] [-r <id>] [-c] [-t] [--ip <ip>] [--type <type>]",
+    "examples":["targets","targets -i 0","targets -r 0","targets -t","targets --type shell"],
+    "args":[
+        Kwarg.New("list","bool","l").Info("List cached records").Default(false),
+        Kwarg.New("info","int","i").Info("Inspect record ID").Default(-1),
+        Kwarg.New("remove","int","r").Info("Remove record ID").Default(-1),
+        Kwarg.New("clear","bool","c").Info("Clear cache with confirmation").Default(false),
+        Kwarg.New("tree","bool","t").Info("Group records by public IP").Default(false),
+        Kwarg.New("ip","string").Info("Filter public or LAN IP").Default(""),
+        Kwarg.New("type","string").Info("Filter record type").Default(""),
+        Kwarg.New("start","int").Info("Start a session from a target ID").Default(-1),
+    ]
+}
+
+TargetBrowserCMD._field = function(record,key,fallback="Unknown")
+    if not record isa map then return fallback
+    if not record.hasIndex(key) then return fallback
+    if record[key] == null then return fallback
+    if record[key] == "" then return fallback
+    return str(record[key])
+end function
+
+// Return display metadata only, not live native objects.
+TargetBrowserCMD._metadata = function(record)
+    data = {}
+    for key in ["id","uuid","ip","lan","port","type","perm","lib_name","version","success"]
+        data[key] = TargetBrowserCMD._field(record,key)
+    end for
+    return data
+end function
+
+TargetBrowserCMD._start_session = function(id)
+    target = self._find(id)
+    if target == null then return Error.New("NotFound","Target ID " + id + " not found.","targets")
+    if not target.hasIndex("OBJ") then return Error.New("InvalidArgument","Target has no associated object.","targets")
+    if not target.OBJ then return Error.New("InvalidArgument","Target object is invalid.","targets")
+    session = Session.New(target.OBJ)
+    if session isa Error then return session
+    Cloud.ActiveSession = session
+    Cloud.ActiveSystem = session
+    return {"output":"Started session with target ID " + id + ".","data":session,"update":true}
+end function
+
+TargetBrowserCMD._find = function(id)
+    for key in Cloud.Exploits.indexes
+        record = Cloud.Exploits[key]
+        if record isa map then
+            if record.hasIndex("id") then
+                if record.id == id then return key
+            end if
+        end if
+    end for
+    return null
+end function
+
+TargetBrowserCMD.__run__ = function(system,args)
+    actions = 0
+    if args.info >= 0 then actions = actions + 1
+    if args.remove >= 0 then actions = actions + 1
+    if args.clear then actions = actions + 1
+    if actions > 1 then return Error.New("InvalidArgument","Choose one of info, remove or clear.","targets")
+    if args.info < -1 or args.remove < -1 then return Error.New("InvalidArgument","ID must be nonnegative.","targets")
+
+    if args.clear then
+        if user_input("Clear cached target records? [y/N]: ") != "y" then return {"output":"Cancelled.","data":false}
+        count = len(Cloud.Exploits)
+        Cloud.Exploits = {}
+        return {"output":"Removed " + count + " cached record(s).","data":count}
+    end if
+
+    if args.info >= 0 or args.remove >= 0 then
+        id = args.info
+        if args.remove >= 0 then id = args.remove
+        key = TargetBrowserCMD._find(id)
+        if key == null then return Error.New("NotFound","Target ID " + id + " not found.","targets")
+        if args.remove >= 0 then
+            remove(Cloud.Exploits,key)
+            return {"output":"Removed target ID " + id + ".","data":true}
+        end if
+        data = TargetBrowserCMD._metadata(Cloud.Exploits[key])
+        lines = []
+        for field in ["id","uuid","ip","lan","port","type","perm","lib_name","version","success"]
+            lines.push(field + " | " + data[field])
+        end for
+        return {"output":"<"+Settings.OUTPUT.title+">TARGET INFORMATION\n"+format_columns(lines.join(char(10))),"data":data}
+    end if
+
+    if args.start >= 0 then
+        return TargetBrowserCMD._start_session(args.start)
+    end if
+
+    sorted = {}
+    for record in Cloud.Exploits.values
+        if not record isa map then continue end if
+        if not record.hasIndex("id") then continue end if
+        data = TargetBrowserCMD._metadata(record)
+        if args.ip != "" and args.ip != data.ip and args.ip != data.lan then continue 
+        if args.type != "" and args.type.lower != data.type.lower then continue
+        sorted[record.id] = data
+    end for
+
+
+    sort(sorted)
+    rows = sorted.values
+    if len(rows) == 0 then return {"output":"No matching cached targets.","data":[]}
+    title = "<"+Settings.OUTPUT.title+">REGISTERED TARGETS</color>"
+    header = "<"+Kernel.Settings.OUTPUT.primary+">ID | PUBLIC | LAN | PORT | TYPE | PERM | LIBRARY | VERSION"
+    lines = [header]
+    groups = {}
+    for data in rows
+        line = ["<"+Kernel.Settings.OUTPUT.secondary+">" + data.id,data.ip,data.lan,data.port,data.type,data.perm,data.lib_name,data.version].join(" | ")
+        lines.push(line)
+        if not groups.hasIndex(data.ip) then groups[data.ip] = [header]
+        groups[data.ip].push(line)
+    end for
+    if args.tree then
+        output = [title]
+        sort(groups)
+        for ip in groups.indexes
+            output.push("<"+Settings.OUTPUT.header+">Network: " + ip + "</color>")
+            output.push(format_columns(groups[ip].join(char(10))))
+        end for
+    else
+        output = [title,format_columns(lines.join(char(10)))]
+    end if
+    output.push(str(len(rows)) + " of " + str(len(Cloud.Exploits)) + " cached record(s)")
+    return {"output":output.join(char(10)),"data":rows}
+end function

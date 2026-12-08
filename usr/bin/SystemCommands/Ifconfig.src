@@ -23,8 +23,6 @@ IfconfigCMD = {"name":"ifconfig","alias":"ifc","category":"system"}
             "bssid":router.bssid_name,
             "devices":session.Computer.network_devices
         }
-
-        if not config.devices.eth0 or config.devices.eth1 then return Error.New("InterfaceError","No Ethernet interfaces installed on system.","ifconfig")
         
         if args.ipaddress == "" then 
             return {
@@ -42,6 +40,8 @@ IfconfigCMD = {"name":"ifconfig","alias":"ifc","category":"system"}
             }
         end if 
         if args.ipaddress != "" and config.type != "ETHERNET" then return Error.New("InterfaceError","Static IP can only be set on ETHERNET connections.","ifconfig")
+        if config.devices isa Error or (not config.devices.eth0 and not config.devices.eth1) then return Error.New("InterfaceError","No Ethernet interfaces installed on system.","ifconfig") end if
+
         output = session.Computer.connect_ethernet(args.device,args.ipaddress,args.gateway)
         if output isa Error then return output.trace("ifconfig")
         config.ip = session.Computer.public_ip   

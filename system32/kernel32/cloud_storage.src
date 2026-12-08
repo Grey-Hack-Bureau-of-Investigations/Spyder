@@ -3,11 +3,17 @@
 
 Cloud = {}
 Cloud.Targets = {}
+// we shall store the exploits here.
+
+
 Cloud.NetSessions = {}
-Cloud.Systems = {}// Unused.
+//Cloud.Systems = {}// Unused.
+
+
 Cloud.Sessions = {}
 
 Cloud.Exploits = {}
+Cloud.NextTargetID = 0
                 // IP:
                     //LAN: []
                 

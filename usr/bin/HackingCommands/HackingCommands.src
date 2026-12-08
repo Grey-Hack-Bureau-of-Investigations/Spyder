@@ -1,9 +1,11 @@
 // @ignore-file unresolved-reference
 #include "ScanTarget.src"
+#include "TargetBrowser.src"
 #include "BruteHash.src"
 #include "RshellManager.src"
 #include "ConnectNetSession.src"
 CommandLoader.ImportCommand(ScanTargetCMD,"Hacking")
 CommandLoader.ImportCommand(BruteForce,"Hacking")
 CommandLoader.ImportCommand(RshellCMD,"Hacking")
-CommandLoader.ImportCommand(ConnectNetSession_CMD,"Hacking")    
+CommandLoader.ImportCommand(ConnectNetSession_CMD,"Hacking")
+CommandLoader.ImportCommand(TargetBrowserCMD,"Hacking")

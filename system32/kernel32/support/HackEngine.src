@@ -554,6 +554,7 @@ HackEngine = {}
         db = Kernel.Database
         if db isa Error then 
             logger.warn("Failed to access Kernel.Database")
+            db = false
         else
             result =db.load_or_create(scanResult.lib_name, scanResult.version,["zone","unsec","type","required","perm","success","is_bounce"]) 
             if result isa Error or result == false then
@@ -568,10 +569,54 @@ HackEngine = {}
             if not bucket isa map then continue end if
             for unsec in bucket.indexes
                 row = bucket[unsec]
+                // row returns a map of ["__isa", "mem", "value", "extra", "obj", "required", "success", "type", "disk", "OBJ", "perm"] 
+                // or ["__isa", "mem", "value", "extra", "obj", "required", "success", "type", "OBJ", "perm"]
+
                 if row isa map then
-                    exploits.push({"zone":zone,"unsec":unsec,"type":row.type,"required":row.required,"perm":row.perm,"success":row.success,"is_bounce":row.is_bounce})
-                    if db then 
-                        d = {"zone":zone,"unsec":unsec,"type":row.type,"required":row.required,"perm":row.perm,"success":row.success,"is_bounce":row.is_bounce}
+                    // Keep report fields safe even for incomplete scan rows.
+                    report = {"zone":zone,"unsec":unsec,"type":"unknown","required":[],"perm":"N/A","success":false,"is_bounce":false}
+                    for field in ["type","required","perm","success","is_bounce"]
+                        if row.hasIndex(field) then report[field] = row[field]
+                    end for
+
+                    // Length-prefixed components avoid ambiguous concatenations.
+                    if row.type.lower == "computer" or row.type.lower == "bounce" then
+                        if row.hasIndex("OBJ") then
+                            if row.OBJ.hasIndex("lan") then
+                                lan = row.OBJ.lan
+                            else 
+                                lan = scanResult.lan
+                            end if
+                        else if row.hasIndex("obj") then 
+                            if typeof(row.obj) == "computer" then 
+                                lan = row.obj.local_ip
+                            else 
+                                lan = scanResult.lan
+                            end if
+                        else 
+                            lan = scanResult.lan
+                        end if
+                    else 
+                        lan = scanResult.lan
+                    end if 
+
+                    parts = [report.type,report.perm,scanResult.ip,lan,scanResult.port]
+                    identity = ""
+                    for part in parts
+                        value = str(part)
+                        identity = identity + str(len(value)) + ":" + value
+                    end for
+                    id = md5(identity)
+
+                    if row.hasIndex("OBJ") and row.OBJ != null and row.OBJ != false and not Cloud.Exploits.hasIndex(id) then
+                        record = row + {"OBJ":row.OBJ,"obj":row.obj,"zone":zone,"unsec":unsec,"id":Cloud.NextTargetID,"uuid":id,"ip":scanResult.ip,"lan":lan,"port":scanResult.port,"lib_name":scanResult.lib_name,"version":scanResult.version}
+                        Cloud.Exploits[id] = record
+                        Cloud.NextTargetID = Cloud.NextTargetID + 1
+                    end if
+
+                    exploits.push(report)
+                    if db then
+                        d = report
                         result = db.add_records(scanResult.lib_name, scanResult.version, d)
                         if result isa Error then
                             self._debug("Failed to add record to database: " + result.msg)
