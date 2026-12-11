@@ -1,0 +1,63 @@
+// @ignore-file unresolved-reference
+// Offline inventory search. Reads an explicitly supplied local text file.
+// Format: ip|domain|kernel|port,service,library,version;port,service,library,version
+CrawlCMD = {
+    "name":"crawl",
+    "alias":"crawl",
+    "class":"network",
+    "short_desc":"Search a supplied in-game inventory without saving results.",
+    "description":"Filters a local inventory file. Does not discover or contact network addresses.",
+    "usage":"crawl <file> [--count <number>] [--network <name>] [--service <name>] [--library <name>] [--version <version>] [--kernel <version>] [--port <number>] [--domain <name>] [--exact] [--verbose]",
+    "examples":["crawl inventory.txt -c 3"],
+    "args":[
+        Kwarg.New("count","number","c").Info("Maximum matching records.").Default(1),
+        Kwarg.New("network","string","t").Info("network type: police, bank, company, university, repository, mail, web, chat.").Default(""),
+        Kwarg.New("service","string","s").Info("Service name: ftp, http, smtp, ssh, rshell, etc").Default(""),
+        Kwarg.New("library","string","l").Info("Library name: libsql, libftp, libhttp, librepository, kernel_router, librshell, libsmtp, libssh, etc..").Default(""),
+        Kwarg.New("version","string","v").Info("Service version.").Default(""),
+        Kwarg.New("kernel","string","k").Info("Kernel Router version for additional screening.").Default(""),
+        Kwarg.New("port","string","p").Info("Service port, -1 for any.").Default(""),
+        Kwarg.New("max_time","number","m").Info("Maximum time to search, in seconds.").Default(20)
+    ]
+}
+// chat.so & chat server no longer supported. 
+CrawlCMD.NetworkNames = {
+    "criminals":"police", "bank_account":"bank", "bank":"bank",
+    "employees":"company", "students":"university", "repository":"repository",
+    "repo":"repository", "smtp":"mail", "http":"web", "chat":"chat"
+}
+CrawlCMD.LibraryNames = {
+    "bank_account":"libsql", "bank":"libsql", "chat":"libchat", "criminals":"libsql",
+    "employees":"libsql", "ftp":"libftp", "http":"libhttp", "repository":"librepository",
+    "repo":"librepository", "router":"kernel_router", "kernel_router":"kernel_router",
+    "rshell":"librshell", "smtp":"libsmtp", "ssh":"libssh", "students":"libsql"
+}
+
+CrawlCMD.match_field = function(actual, wanted)
+    if wanted == null or wanted == "" then return true
+    return lower(str(actual)) == lower(str(wanted))
+end function
+CrawlCMD.__run__ = function(session,args)
+    found = []
+    count = args.count
+    time_out = time + args.max_time
+    while count > len(found) and time < time_out
+        ip = Ip.randIp(30)
+        router = Router.New(ip,false)
+        if router == null or router isa Error then continue
+        dev = router.QuickScan
+        if dev == null or dev isa Error then continue
+        if args.network != "" and not is_match(dev.network, args.network) then continue
+        if args.service != "" and not is_match(dev.services.join(" "), args.service) then continue
+        if args.library != "" and dev.libraries.indexOf(args.library) == null then continue
+        if args.port != "" and dev.ports.indexOf(str(args.port)) == null then continue
+        if args.version != "" and dev.services.indexOf(args.service+" "+args.version) == null then continue
+        if args.kernel != "" and not is_match(router.version, args.kernel) then continue
+        found.push(ip)
+    end while
+    if len(found) == 0 then return Error.New("ResolveError","No matching records found.","CrawlCMD.__run__")
+    return {"output":"Found:\n"+found.join("\n"),"data":found}
+
+end function
+
+// only reads from a text file for some reason. need to update Immedieatly 

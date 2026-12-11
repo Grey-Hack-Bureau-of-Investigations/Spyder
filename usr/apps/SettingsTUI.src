@@ -94,7 +94,8 @@ SettingsApp.display = function(text)
     if logger.stdbg then
         text = text + self.main_menu_cursor + " : "+ self.sub_menu_cursor + " : "+ self.current_menu + "\n"
     end if
-    input = user_input(print(text,1)+" ", 0,1,0,0)
+    print(text,1)
+    input = user_input("", 0,1,0,0)
     if input == "Escape" then 
         if self.current_menu == "sub" then
             self.current_menu = "main"

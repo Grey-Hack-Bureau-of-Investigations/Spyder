@@ -178,11 +178,27 @@ if not globals.hasIndex("Kernel") or globals["Kernel"] == null then
         
         Kernel._debug("Initalizing AES Systems. ")
         AES.Initialize()
+        
         Kernel.Cipher64 = AES.New(64)
         Kernel.Cipher128 = AES.New(128)
         Kernel.Cipher192 = AES.New(192)
         Kernel.Cipher256 = AES.New(256)
         Kernel.Cipher512 = AES.New(512)
+
+        if Kernel.Settings.ENCRYPTION.default_standard == 64 then 
+            Kernel.DefaultAES = Kernel.Cipher64
+        else if Kernel.Settings.ENCRYPTION.default_standard == 128 then 
+            Kernel.DefaultAES = Kernel.Cipher128
+        else if Kernel.Settings.ENCRYPTION.default_standard == 192 then 
+            Kernel.DefaultAES = Kernel.Cipher192
+        else if Kernel.Settings.ENCRYPTION.default_standard == 256 then 
+            Kernel.DefaultAES = Kernel.Cipher256
+        else if Kernel.Settings.ENCRYPTION.default_standard == 512 then 
+            Kernel.DefaultAES = Kernel.Cipher512
+        else 
+            logger.error("unknown default encryption standard: " + str(Kernel.Settings.ENCRYPTION.default_standard))
+            Kernel.DefaultAES = Kernel.Cipher512
+        end if
 
         Kernel.LoadDataBases()
         Kernel.__inits__.database = true

@@ -280,8 +280,8 @@ NetsessionMaster.log_session = function(target,metaxploit,system)
         text = old + entry
 
         if Kernel.Settings.ENCRYPTION.encrypted_logs then 
-            cipher = Kernel.Cipher512
-            key = cipher.GenerateKey(AES_MASTERKEY,512)
+            cipher = Kernel.DefaultAES
+            key = cipher.GenerateKey(AES_MASTERKEY,cipher.Bits)
             IV = cipher.GenerateIV()
             cipher.SetKey(key)
             text = cipher.Encrypt(text, IV)

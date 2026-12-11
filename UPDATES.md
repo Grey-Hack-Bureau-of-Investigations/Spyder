@@ -62,6 +62,23 @@ WARNING: Failing to configure the settings properly might cause a crash so try t
 - `sessions --kill <id>` now removes a session from the list and protects the currently active session from removal.
 - Fixed `ifconfig` so it can display network information on Wi-Fi-only systems. Static IP changes still require Ethernet, and the interface check now accepts either `eth0` or `eth1`.
 
-Session startup from cached targets and bulk session removal are still in development.
+</details>
 
+
+<details>
+<summary>Update 0.2.9</summary>
+
+- Improved AES encryption initialization in Kernel.src to use a default standard.
+- Modified Metaxploit.src to utilize the default AES cipher for encrypted logs.
+- Refined SettingsExplorer.src to enhance settings exploration and modification functionality.
+- added Crawl Command. 
+  - `crawl` samples random in-game IP addresses, filters router scan results, and returns the IPs that match. It stops when it reaches the requested count or the time limit.
+  - `-c` / `--count <number>` sets the maximum number of matches (default 1).
+  - `-m` / `--max_time <seconds>` sets the search time limit (default 20 seconds).
+  - `-t` / `--network <type>` filters by network type, such as `bank` or `company`.
+  - `-s` / `--service <name>` filters by service name.
+  - `-l` / `--library <name>` filters by library name.
+  - `-v` / `--version <version>` filters by the version of the service selected with `--service`.
+  - `-k` / `--kernel <version>` filters by router kernel version.
+  - `-p` / `--port <number>` filters by service port. Omit it to search across all ports.
 </details>

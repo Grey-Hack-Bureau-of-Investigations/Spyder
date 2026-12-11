@@ -665,6 +665,22 @@ Scan the local network for connected devices.
 
 </details>
 
+<details>
+<summary><code>crawl</code></summary>
+
+Crawl through the internet looking for networks that match certian critera. 
+| Argument | Type | Use |
+| --- | --- | --- |
+| `-c` / `--count` | `number` | sets the maximum number of matches (default 1).
+| `-m` / `--max_time` | `seconds` | sets the search time limit (default 20 seconds).
+| `-t` / `--network` | `type` | filters by network type, such as `bank` or `company`.
+| `-s` / `--service` | `name` | filters by service name.
+| `-l` / `--library` | `name` | filters by library name.
+| `-v` / `--version` | `version` | filters by the version of the service selected with `--service`.
+| `-k` / `--kernel` | `version` | filters by router kernel version.
+| `-p` / `--port` | `number` | filters by service port. Omit it to search across all ports.
+</details>
+
 ### Pipes and redirection
 
 <details>

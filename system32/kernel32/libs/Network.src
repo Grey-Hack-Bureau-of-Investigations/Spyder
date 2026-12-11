@@ -5,7 +5,7 @@ Router = {
     "is_local": false, // indicates whether the router object is local to the network or from outside of the network
     "is_main": false, // indicates whether the router object is the main router of the network or a sub-router/switch
     "type": "router", // router/switch
-
+    "_scan_":{"services":[],"ports":[],"libraries":[]}
 }
 Router.mainRouter = null 
 Router.sub_routers = {}
@@ -26,6 +26,7 @@ Router.Firewall = null
 Router.New = function(router_or_ip: string|map,local=false,ip=null) 
     router = new Router
     router.main_ports = {}
+    router.version = null
     router.devices = {}
     router.sub_routers = {}
     if router_or_ip isa string then 
@@ -50,6 +51,7 @@ Router.New = function(router_or_ip: string|map,local=false,ip=null)
     if modem == "get_router: No internet connection" then return Error.New("ConnectionError","Failed to connect to "+ip+" - No internet connection","Router.New")
     
     router.modem = modem
+    router.version = modem.kernel_version
     router.ip = modem.public_ip
     router.lan = modem.local_ip
     
@@ -325,4 +327,66 @@ Router.ResolveLocalPort = function(router=null, ip=null, port_number)
         if port.port_number == val(port_number) then return port.get_lan_ip
     end for
     return Error.New("ResolveError","Port not found.","Router.ResolveLocalPort")
+end function
+
+
+Router.LibraryNames = {
+    "bank_account":"libsql", 
+    "bank":"libsql", 
+    "chat":"libchat", 
+    "criminals":"libsql",
+    "employees":"libsql", 
+    "ftp":"libftp", 
+    "http":"libhttp", 
+    "repository":"librepository",
+    "repo":"librepository", 
+    "router":"kernel_router", 
+    "kernel_router":"kernel_router",
+    "rshell":"librshell", 
+    "smtp":"libsmtp", 
+    "ssh":"libssh", 
+    "students":"libsql"
+}
+Router.NetworkNames = {
+    "criminals":"police", 
+    "bank_account":"bank", 
+    "bank":"bank",
+    "employees":"company", 
+    "students":"university", 
+    "repository":"repository",
+    "repo":"repository", 
+    "smtp":"mail", 
+    "http":"web", 
+    "chat":"chat"
+}
+
+
+Router.QuickScan = function(router=null, ip=null)
+    if router == null then router = self.modem 
+    if router == null and ip == null then return Error.New("InvalidArgument","Router or IP address is required.","Router.QuickScan")
+    if router == null then router = Router.New(ip,false)
+    if ip == null or ip == "" then ip = router.public_ip
+    ports = router.used_ports
+    if ports == null or not ports isa list then return Error.New("ResolveError","No ports found for device.","Router.QuickScan") 
+    _scan_ = {"services":[],"ports":[],"libraries":[],"firewall":[],"network":"company"}
+    _scan_.firewall = router.firewall_rules 
+    for port in ports   
+    
+        if port == null then continue
+        info = port_info(router,port)
+        if info == null or info == "" then continue       
+        info = info.split(" ")
+        service = info[0] 
+        version = info[1] 
+        if self.LibraryNames.hasIndex(service) then lib = self.LibraryNames[service] else lib = ""
+        if not _scan_["ports"].hasIndex(str(port.port_number)) then _scan_["ports"].push(str(port.port_number))
+        if not _scan_["services"].hasIndex(str(service)+" "+str(version)) then _scan_["services"].push(service+" "+version)
+        if not _scan_["libraries"].hasIndex(str(lib)) then _scan_["libraries"].push(lib)
+        if self.NetworkNames.hasIndex(service) then _scan_.network = self.NetworkNames[service]
+        
+        
+    end for 
+    logger.debug("QuickScan: "+str(ip)+":" + " "+str(_scan_.network)+ " "+str(_scan_.ports)+ " "+_scan_.services+ " "+str(_scan_.libraries))
+    self._scan_ = _scan_
+    return _scan_
 end function

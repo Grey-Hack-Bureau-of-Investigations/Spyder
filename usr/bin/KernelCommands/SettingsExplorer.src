@@ -1,14 +1,142 @@
+// @ignore-file unresolved-reference
 import_code("../../apps/SettingsTUI.src")
 SettingsCMD = {
     "name":"settings",
-    "description":"Explore and modify settings",
-    "usage":"settings",
+    "description":"Explore, read or modify settings. CLI changes are saved immediately.",
+    "usage":"settings [category] [key] [= value]",
     "short_desc":"Modify settings quickly",
-    "args": [],
+    "examples":["settings", "settings CLI", "settings CLI kernel_style", "settings CLI kernel_style = style1", "settings CLI topline = #FF5555"],
+    "args":[
+        Arg.New("category","string").Info("Settings category").Default(""),
+        Arg.New("key","string").Info("Setting name").Default(""),
+        Arg.New("operator","string").Info("Use = to assign a value").Default(""),
+        Arg.New("value","any").Info("New value; quote values containing spaces").Default("")
+    ],
     "alias":"sets"
 }
+
+// Keep markup literal, except for hex colors which are displayed in their color.
+SettingsCMD.format_value = function(value)
+    text = str(value)
+    if text[0:1] == "#" then return "<" + text + ">" + text + "</color>"
+    return "<noparse>" + text + "</noparse>"
+end function
+
+SettingsCMD.format_category = function(category, data)
+    text = "<" + Settings.OUTPUT.header + "><b>[" + category + "]</b></color>\n"
+    width = 0
+    for key in data.indexes
+        if len(key) > width then width = len(key)
+    end for
+    for key in data.indexes
+        text += "<" + Settings.OUTPUT.feild + ">" + key + "</color>" + " " * (width - len(key)) + " - " + self.format_value(data[key]) + "\n"
+    end for
+    return text
+end function
+
+// The existing schema uses numeric booleans and one numeric standard setting.
+SettingsCMD.convert_value = function(category, key, old, value)
+    text = str(value)
+    if old isa number then
+        if category == "ENCRYPTION" and key == "default_standard" then
+            if not text.is_match("^[0-9]+$") then return Error.New("InvalidArgument","Expected a numeric standard.","SettingsCMD")
+            return val(text)
+        end if
+        if old == true or old == false then
+            if text.lower == "true" or text == "1" then return true
+            if text.lower == "false" or text == "0" then return false
+            return Error.New("InvalidArgument","Expected true or false.","SettingsCMD")
+        end if
+        if not text.is_match("^[0-9]+$") then return Error.New("InvalidArgument","Expected a numeric value.","SettingsCMD")
+        return val(text)
+    end if
+    if str(old)[0:1] == "#" then
+        if not text.is_match("^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$") then return Error.New("InvalidArgument","Expected a hex color beginning with #.","SettingsCMD")
+    end if
+    style_keys = ["kernel_style","session_style","system_style"]
+    styles = ["style1","style2","style3","style4"]
+    if category == "CLI" and style_keys.indexOf(key) != null then
+        if styles.indexOf(text) == null then return Error.New("InvalidArgument","Expected style1, style2, style3 or style4.","SettingsCMD")
+    end if
+    return text
+end function
+
+// Update only the requested line rather than rewriting unrelated settings.
+// Toml.load currently strips quotes and does not support multiline values.
+SettingsCMD.save_value = function(category, key, value)
+    text = str(value)
+    if value isa number then
+        if category != "ENCRYPTION" or key != "default_standard" then
+            if value == true then text = "true"
+            if value == false then text = "false"
+        end if
+    end if
+    if text.indexOf(char(10)) != null or text.indexOf(char(13)) != null or text.indexOf(" = ") != null or text.indexOf(char(34)) != null then
+        return Error.New("InvalidArgument","The current config parser cannot safely save this value.","SettingsCMD")
+    end if
+    toml = Toml.New(Kernel.SettingPath)
+    if toml isa Error then return toml.trace("SettingsCMD")
+    content = toml.file.get_content
+    if not content isa string then return Error.New("SettingsError","Unable to read the settings file.","SettingsCMD")
+    lines = content.split(char(10))
+    output = []
+    active = false
+    found_category = false
+    written = false
+    prefix = key + " = "
+    for line in lines
+        if line.is_match("^\[.*\]\s*$") then
+            if active and not written then
+                output.push(prefix + text)
+                written = true
+            end if
+            active = line.trim == "[" + category + "]"
+            if active then found_category = true
+        end if
+        if active and line.starts_with(prefix) then
+            if not written then output.push(prefix + text)
+            written = true
+            continue
+        end if
+        output.push(line)
+    end for
+    if not found_category then output.push("[" + category + "]")
+    if not written then output.push(prefix + text)
+    result = toml.file.set_content(output.join(char(10)))
+    if result != 1 then return Error.New("SettingsError","Failed to save setting: " + str(result),"SettingsCMD")
+    return true
+end function
+
 SettingsCMD.__run__ = function(kernel,args)
-    app = SettingsApp.Init(Kernel, Kernel.Settings)
-    logger.debug("Launching Settings App", "SettingsCMD")
-    return {"output": app.run,"data":Kernel.Settings}
+    if args.category == "" then
+        app = SettingsApp.Init(Kernel, Kernel.Settings)
+        logger.debug("Launching Settings App", "SettingsCMD")
+        return {"output": app.run,"data":Kernel.Settings}
+    end if
+
+    category = args.category.upper
+    if not Kernel.Settings.hasIndex(category) then return Error.New("InvalidArgument","Unknown settings category: " + category,"SettingsCMD")
+    data = Kernel.Settings[category]
+    if not data isa map then return Error.New("InvalidArgument","Not a settings category.","SettingsCMD")
+    if args.key == "" then
+        return {"output":self.format_category(category,data),"data":data}
+    end if
+
+    key = args.key
+    if not data.hasIndex(key) then return Error.New("InvalidArgument","Unknown setting: " + category + "." + key,"SettingsCMD")
+    if args.operator == "" and args.value == "" then
+        return {"output":"- " + self.format_value(data[key]),"data":data[key]}
+    end if
+    if args.operator != "=" or args.value == "" then return Error.New("InvalidArgument","Usage: settings CATEGORY key = value","SettingsCMD")
+
+    value = self.convert_value(category,key,data[key],args.value)
+    if value isa Error then return value
+    result = self.save_value(category,key,value)
+    if result isa Error then return result
+
+    Kernel.Settings[category][key] = value
+    Settings[category][key] = value
+    
+    Cloud.Settings = @Kernel.Settings
+    return {"output":key + " - " + self.format_value(value),"data":value}
 end function
