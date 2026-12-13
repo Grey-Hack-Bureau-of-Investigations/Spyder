@@ -2,5 +2,6 @@
 # Build results
 .vs/
 /build
-/tests
+tests/*
 .env
+tests/

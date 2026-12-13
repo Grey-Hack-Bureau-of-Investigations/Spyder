@@ -1,5 +1,7 @@
 // @ignore-file unresolved-reference
 import_code("../../apps/SettingsTUI.src")
+import_code("../../apps/SettingsGUI.src")
+
 SettingsCMD = {
     "name":"settings",
     "description":"Explore, read or modify settings. CLI changes are saved immediately.",
@@ -7,6 +9,7 @@ SettingsCMD = {
     "short_desc":"Modify settings quickly",
     "examples":["settings", "settings CLI", "settings CLI kernel_style", "settings CLI kernel_style = style1", "settings CLI topline = #FF5555"],
     "args":[
+        Kwarg.New("gui","boolean","g").Info("Launch the GUI settings explorer.").Default(false),
         Arg.New("category","string").Info("Settings category").Default(""),
         Arg.New("key","string").Info("Setting name").Default(""),
         Arg.New("operator","string").Info("Use = to assign a value").Default(""),
@@ -108,7 +111,12 @@ SettingsCMD.save_value = function(category, key, value)
 end function
 
 SettingsCMD.__run__ = function(kernel,args)
-    if args.category == "" then
+
+    if args.gui or args.category.lower == "gui" then
+        app = SettingsGUI.Init(Kernel, Kernel.Settings)
+        logger.debug("Launching Settings GUI", "SettingsCMD")
+        return {"output":app.run,"data":Kernel.Settings}
+    else if args.category == "" then
         app = SettingsApp.Init(Kernel, Kernel.Settings)
         logger.debug("Launching Settings App", "SettingsCMD")
         return {"output": app.run,"data":Kernel.Settings}

@@ -1,0 +1,491 @@
+// @ignore-file unresolved-reference
+// Spyder graphical settings editor. Uses the same configuration as SettingsTUI.
+// Stage edits before navigating; Save writes staged edits only.
+SettingsGUI = {}
+
+SettingsGUI.Init = function(kernel, settings)
+    app = new SettingsGUI
+    app.kernel = kernel
+    app.data = settings
+    app.pending = {}
+    app.categories = []
+    app.keys = []
+    app.page = 0
+    app.pageSize = 8
+    app.category = null
+    app.key = null
+    app.kind = "readonly"
+    app.styles = ["style1","style2","style3","style4"]
+    for category in settings.indexes
+        if settings[category] isa map and category[0:1] != "_" then
+            if len(settings[category].indexes) > 0 then app.categories.push(category)
+        end if
+    end for
+    return app
+end function
+
+SettingsGUI.is_standard = function(category,key)
+    return category == "ENCRYPTION" and key == "default_standard"
+end function
+
+SettingsGUI.is_style = function(category,key)
+    return category == "CLI" and ["kernel_style","session_style","system_style"].indexOf(key) != null
+end function
+
+SettingsGUI.is_secret = function(category,key)
+    if category == "KEYS" and key != "enabled" then return true
+    if category == "PROXIES" and key != "enabled" then return true
+    return category == "EXPLOIT" and key == "autopassword"
+end function
+
+// Match the constraints of the existing Toml.load implementation.
+SettingsGUI.safe_text = function(text)
+    if text.indexOf(char(10)) != null or text.indexOf(char(13)) != null then return false
+    if text.indexOf(" = ") != null or text.indexOf(char(34)) != null then return false
+    return true
+end function
+
+SettingsGUI.convert = function(category,key,old,raw)
+    text = str(raw)
+    if old isa number then
+        if not self.is_standard(category,key) and (old == true or old == false) then
+            if raw == 1 then return {"ok":true,"value":true}
+            if raw == 0 then return {"ok":true,"value":false}
+            return {"ok":false,"message":"Expected a checkbox value."}
+        end if
+        if not text.is_match("^[0-9]+$") then return {"ok":false,"message":"Enter a non-negative integer."}
+        numberValue = val(text)
+        if self.is_standard(category,key) then
+            if [64,128,192,256,512].indexOf(numberValue) == null then return {"ok":false,"message":"Supported standards: 64, 128, 192, 256, 512."}
+        end if
+        return {"ok":true,"value":numberValue}
+    end if
+    if not old isa string then return {"ok":false,"message":"Unsupported setting type."}
+    if self.is_style(category,key) then
+        if not raw isa number then return {"ok":false,"message":"Select a style."}
+        if raw < 0 or raw >= len(self.styles) then return {"ok":false,"message":"Select a style."}
+        text = self.styles[raw]
+    end if
+    if old[0:1] == "#" then
+        if not text.is_match("^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$") then return {"ok":false,"message":"Enter a valid hex color beginning with #."}
+    end if
+    if not self.safe_text(text) then return {"ok":false,"message":"The TOML parser cannot safely save this text."}
+    if text == "" then return {"ok":false,"message":"Empty values are not supported by this editor."}
+    if text == "true" or text == "false" or text == "null" or text.to_int isa number then return {"ok":false,"message":"This text would change type when TOML reloads it."}
+    return {"ok":true,"value":text}
+end function
+
+SettingsGUI.current_value = function(category,key)
+    if self.pending.hasIndex(category) then
+        if self.pending[category].hasIndex(key) then return self.pending[category][key]
+    end if
+    return self.data[category][key]
+end function
+
+SettingsGUI.count_pending = function
+    count = 0
+    for category in self.pending.indexes
+        count += len(self.pending[category].indexes)
+    end for
+    return count
+end function
+
+SettingsGUI.notice = function(message)
+    self.status.set_text(message + " | Staged: " + str(self.count_pending()))
+end function
+
+// List entries are plain strings (64 UTF-16 units maximum).
+SettingsGUI.display_value = function(category,key,value)
+    if self.is_secret(category,key) then return "********"
+    if value isa number and not self.is_standard(category,key) then
+        if value == true then return "true"
+        if value == false then return "false"
+    end if
+    text = str(value)
+    if text.indexOf(char(10)) != null or text.indexOf(char(13)) != null or len(text) > 30 then
+        return "[long value]"
+    end if
+    return text
+end function
+
+// Both lists display the same page, so their rows cannot scroll out of sync.
+SettingsGUI.refresh_list = function
+    names = []
+    values = []
+    selected = -1
+    first = self.page * self.pageSize
+    last = first + self.pageSize
+    if last > len(self.keys) then last = len(self.keys)
+    if first < last then
+        for key in self.keys[first:last]
+            if key == self.key then selected = len(names)
+            marker = ""
+            if self.pending.hasIndex(self.category) then
+                if self.pending[self.category].hasIndex(key) then marker = "* "
+            end if
+            text = marker + key
+            if len(text) > 64 then text = text[0:61] + "..."
+            names.push(text)
+            values.push(self.display_value(self.category,key,self.current_value(self.category,key)))
+        end for
+    end if
+    self.keyList.set_items(names)
+    self.valueList.set_items(values)
+    self.keyList.set_value(selected)
+    self.valueList.set_value(selected)
+    self.prevPage.set_enabled(self.page > 0)
+    self.nextPage.set_enabled(last < len(self.keys))
+    self.pageLabel.set_text(str(first + 1) + "-" + str(last) + " / " + str(len(self.keys)))
+end function
+
+SettingsGUI.change_page = function(direction)
+    page = self.page + direction
+    first = page * self.pageSize
+    if page < 0 or first >= len(self.keys) then return
+    self.page = page
+    self.key = self.keys[first]
+    self.refresh_list()
+    self.refresh()
+    self.notice("Page selected.")
+end function
+
+// GUI colors require #RRGGBB; expand shorthand without changing the saved value.
+SettingsGUI.preview_color = function(value)
+    if not value isa string then return null
+    if not value.is_match("^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$") then return null
+    if len(value) == 4 or len(value) == 5 then
+        return "#" + value[1:2] + value[1:2] + value[2:3] + value[2:3] + value[3:4] + value[3:4]
+    end if
+    return value[0:7]
+end function
+
+SettingsGUI.refresh_preview = function(value)
+    color = self.preview_color(value)
+    if color == null then
+        self.swatchRow.set_visible(false)
+        return
+    end if
+    self.swatchRow.set_color(color)
+    self.swatchRow.set_visible(true)
+    self.swatchText.set_text("Color preview: " + str(value))
+end function
+
+SettingsGUI.refresh = function
+    self.swatchRow.set_visible(false)
+    self.valueLabel.set_text("")
+    self.textInput.set_visible(false)
+    self.secretInput.set_visible(false)
+    self.checkInput.set_visible(false)
+    self.styleInput.set_visible(false)
+    self.stageButton.set_enabled(false)
+    self.kind = "readonly"
+    if self.key == null then
+        self.heading.set_text("Select a setting")
+        self.hint.set_text("")
+        return
+    end if
+    category = self.category
+    key = self.key
+    old = self.data[category][key]
+    value = self.current_value(category,key)
+    self.heading.set_text(category + " / " + key)
+    self.valueLabel.set_text("Current: " + self.display_value(category,key,value))
+    if not self.is_secret(category,key) then self.refresh_preview(value)
+    self.hint.set_text("Stage changes before selecting another setting.")
+    if old isa number then
+        if not self.is_standard(category,key) and (old == true or old == false) then
+            self.kind = "check"
+            self.checkInput.set_value(value)
+            self.checkInput.set_visible(true)
+        else
+            self.kind = "text"
+            self.textInput.set_value(str(value))
+            self.textInput.set_visible(true)
+            if self.is_standard(category,key) then self.hint.set_text("Supported standards: 64, 128, 192, 256, 512")
+        end if
+    else if old isa string then
+        if self.is_style(category,key) then
+            selected = self.styles.indexOf(value)
+            if selected == null then selected = 0
+            self.kind = "style"
+            self.styleInput.set_value(selected)
+            self.styleInput.set_visible(true)
+        else if len(value) > 256 or not self.safe_text(value) then
+            self.hint.set_text("Read-only here: long or parser-sensitive value. Existing value preserved.")
+        else if self.is_secret(category,key) then
+            self.kind = "secret"
+            self.secretInput.set_value(value)
+            self.secretInput.set_visible(true)
+        else
+            self.kind = "text"
+            self.textInput.set_value(value)
+            self.textInput.set_visible(true)
+            if old[0:1] == "#" then self.hint.set_text("Hex color: include the # prefix. Stage to keep the edit.")
+        end if
+    else
+        self.hint.set_text("Unsupported setting type. Existing value preserved.")
+    end if
+    if self.kind != "readonly" then self.stageButton.set_enabled(true)
+end function
+
+SettingsGUI.select_category = function(index)
+    if index < 0 or index >= len(self.categories) then return
+    self.category = self.categories[index]
+    self.keys = self.data[self.category].indexes
+    self.page = 0
+    self.key = null
+    if len(self.keys) > 0 then
+        self.key = self.keys[0]
+    end if
+    self.refresh_list()
+    self.refresh()
+end function
+
+SettingsGUI.stage = function(values)
+    if self.key == null or self.kind == "readonly" then return false
+    ids = {"text":"text_value","secret":"secret_value","check":"check_value","style":"style_value"}
+    id = ids[self.kind]
+    if not values.hasIndex(id) then
+        self.notice("No value received.")
+        return false
+    end if
+    category = self.category
+    key = self.key
+    old = self.data[category][key]
+    result = self.convert(category,key,old,values[id])
+    if not result.ok then
+        self.notice(result.message)
+        return false
+    end if
+    if not self.pending.hasIndex(category) then self.pending[category] = {}
+    if result.value == old then
+        self.pending[category].remove(key)
+    else
+        self.pending[category][key] = result.value
+    end if
+    if len(self.pending[category].indexes) == 0 then self.pending.remove(category)
+    self.refresh_list()
+    self.refresh()
+    self.notice("Staged " + category + "." + key)
+    return true
+end function
+
+SettingsGUI.revert = function
+    if self.key == null then return
+    if self.pending.hasIndex(self.category) then
+        self.pending[self.category].remove(self.key)
+        if len(self.pending[self.category].indexes) == 0 then self.pending.remove(self.category)
+    end if
+    self.refresh_list()
+    self.refresh()
+    self.notice("Restored the saved value.")
+end function
+
+SettingsGUI.serialize = function(category,key,value)
+    if value isa number and not self.is_standard(category,key) then
+        if self.data[category][key] == true or self.data[category][key] == false then
+            if value == true then return "true" else return "false"
+        end if
+    end if
+    return str(value)
+end function
+
+// Write missing keys at the end of their existing category.
+SettingsGUI.flush_section = function(output,category,written)
+    if category == null then return
+    if not self.pending.hasIndex(category) then return
+    for key in self.pending[category].indexes
+        if not written[category].hasIndex(key) then
+            output.push(key + " = " + self.serialize(category,key,self.pending[category][key]))
+            written[category][key] = true
+        end if
+    end for
+end function
+
+// Preserve unrelated lines (including CLI templates and comments).
+// Only update in-memory settings after the single file write succeeds.
+SettingsGUI.save = function
+    if self.count_pending() == 0 then
+        self.notice("Nothing staged. Use Stage edit first.")
+        return false
+    end if
+    toml = Toml.New(self.kernel.SettingPath)
+    if toml isa Error then
+        self.notice("Unable to open configuration: " + toml.msg)
+        return false
+    end if
+    content = toml.file.get_content
+    if not content isa string then
+        self.notice("Unable to read configuration.")
+        return false
+    end if
+    output = []
+    written = {}
+    seen = {}
+    active = null
+    for category in self.pending.indexes
+        written[category] = {}
+    end for
+    for line in content.split(char(10))
+        if line.is_match("^\[.*\]\s*$") then
+            self.flush_section(output,active,written)
+            header = line.trim
+            active = header[1:len(header)-1].trim
+            if self.pending.hasIndex(active) then
+                if seen.hasIndex(active) then
+                    self.notice("Duplicate config section: " + active + ". Save aborted.")
+                    return false
+                end if
+                seen[active] = true
+            end if
+            output.push(line)
+            continue
+        end if
+        replaced = false
+        if active != null then
+            if self.pending.hasIndex(active) then
+                for key in self.pending[active].indexes
+                    prefix = key + " = "
+                    if line.starts_with(prefix) then
+                        if not written[active].hasIndex(key) then
+                            output.push(prefix + self.serialize(active,key,self.pending[active][key]))
+                            written[active][key] = true
+                        end if
+                        replaced = true
+                        break
+                    end if
+                end for
+            end if
+        end if
+        if not replaced then output.push(line)
+    end for
+    self.flush_section(output,active,written)
+    for category in self.pending.indexes
+        if not seen.hasIndex(category) then
+            output.push("")
+            output.push("[" + category + "]")
+            self.flush_section(output,category,written)
+        end if
+    end for
+    result = toml.file.set_content(output.join(char(10)))
+    if result != 1 then
+        self.notice("Unable to save configuration. Edits remain staged.")
+        return false
+    end if
+    for category in self.pending.indexes
+        for key in self.pending[category].indexes
+            value = self.pending[category][key]
+            self.data[category][key] = value
+            self.kernel.Settings[category][key] = value
+            Settings[category][key] = value
+        end for
+    end for
+    Cloud.Settings = @Kernel.Settings
+    self.pending = {}
+    self.refresh_list()
+    self.refresh()
+    self.notice("Settings saved. Some changes require a restart.")
+    return true
+end function
+
+SettingsGUI.build = function
+    self.window = create_window("Spyder | Settings",760,560)
+    if self.window == null then return "Unable to create settings window."
+    if self.window isa string then return self.window
+    root = self.window.add_column("root")
+    root.add_label("title","SPYDER / SETTINGS")
+    root.add_label("instructions","Choose a category and setting. Stage edits, then Save staged.")
+    body = root.add_row("body")
+    nav = body.add_column("navigation")
+    nav.add_label("category_title","Category")
+    self.categoryList = nav.add_list("category",self.categories,0,12)
+    editor = body.add_column("editor")
+    tableRow = editor.add_row("settings_table")
+    nameColumn = tableRow.add_column("setting_column")
+    nameColumn.add_label("setting_title","Setting")
+    self.keyList = nameColumn.add_list("setting",[],-1,self.pageSize)
+    valueColumn = tableRow.add_column("value_column")
+    valueColumn.add_label("value_title","Value")
+    self.valueList = valueColumn.add_list("setting_value",[],-1,self.pageSize)
+    pagination = editor.add_row("pagination")
+    self.prevPage = pagination.add_button("prev_page","Previous")
+    self.pageLabel = pagination.add_label("page_label", "")
+    self.nextPage = pagination.add_button("next_page","Next")
+    self.heading = editor.add_label("heading","")
+    self.valueLabel = editor.add_label("current_value","")
+    self.swatchRow = editor.add_row("swatch")
+    self.swatchText = self.swatchRow.add_label("swatch_text", "Color preview")
+    self.hint = editor.add_label("hint","")
+    self.textInput = editor.add_input("text_value","")
+    self.secretInput = editor.add_input("secret_value","",true)
+    self.checkInput = editor.add_checkbox("check_value","Enabled",false)
+    self.styleInput = editor.add_dropdown("style_value",self.styles,0)
+    editActions = editor.add_row("edit_actions")
+    self.stageButton = editActions.add_button("stage","Stage edit")
+    editActions.add_button("revert","Revert setting")
+    self.stageButton.set_color("#A52A32")
+    actions = root.add_row("actions")
+    saveButton = actions.add_button("save","Save staged")
+    saveButton.set_color("#A52A32")
+    actions.add_button("discard","Discard staged")
+    actions.add_button("close","Close")
+    self.status = root.add_label("status","Ready | Staged: 0")
+    self.select_category(0)
+    if self.window.show() != true then
+        self.window.close()
+        return "Unable to show settings window."
+    end if
+    return true
+end function
+
+SettingsGUI.run = function
+    if len(self.categories) == 0 then return "No settings categories available."
+    result = self.build()
+    if result != true then return result
+    while true
+        event = self.window.wait_event()
+        if event == null then
+            self.window.close()
+            return "Settings window unavailable. Unsaved edits discarded."
+        end if
+        if event.type == "close" then return "Settings closed. Unsaved edits discarded."
+        if event.type == "change" then
+            if event.id == "category" then
+                self.select_category(event.values["category"])
+                self.notice("Category selected.")
+            else if event.id == "setting" or event.id == "setting_value" then
+                index = event.values[event.id]
+                absolute = self.page * self.pageSize + index
+                if index >= 0 and index < self.pageSize and absolute < len(self.keys) then
+                    self.key = self.keys[absolute]
+                    if self.keyList.get_value() != index then self.keyList.set_value(index)
+                    if self.valueList.get_value() != index then self.valueList.set_value(index)
+                    self.refresh()
+                    self.notice("Setting selected.")
+                end if
+            end if
+        else if event.type == "click" then
+            if event.id == "prev_page" then
+                self.change_page(-1)
+            else if event.id == "next_page" then
+                self.change_page(1)
+            else if event.id == "stage" then
+                self.stage(event.values)
+            else if event.id == "revert" then
+                self.revert()
+            else if event.id == "save" then
+                self.save()
+            else if event.id == "discard" then
+                self.pending = {}
+                self.refresh_list()
+                self.refresh()
+                self.notice("All staged edits discarded.")
+            else if event.id == "close" then
+                self.window.close()
+                return "Settings closed. Unsaved edits discarded."
+            end if
+        else if event.type == "submit" then
+            if event.id == "text_value" or event.id == "secret_value" then self.stage(event.values)
+        end if
+    end while
+end function

@@ -1,3 +1,4 @@
+// @ignore-file unresolved-reference
 SettingsApp = {}
 SettingsApp.Data = {}
 SettingsApp = {}
@@ -72,7 +73,9 @@ SettingsApp.show_sub = function
     end if
     cat = self.data.indexes[self.main_menu_cursor]
     sub_data = self.data[cat]
+
     text = "<b><"+Settings.OUTPUT.title + ">"+cat + " Menu:\n"
+
     i = 0
     to_format = {}
     for item in sub_data
@@ -158,7 +161,8 @@ SettingsApp.Exit = function()
             logger.debug("Saving settings to TOML file at path: " + Kernel.SettingPath, "SettingsApp")
             toml = Toml.New(Kernel.SettingPath)
             Kernel.Settings = self.data
-            Settings = self.data
+
+            globals["Settings"] = self.data
             toml.data = self.data
             r = toml.dump
             if r isa Error then return r.trace("SettingsExit")

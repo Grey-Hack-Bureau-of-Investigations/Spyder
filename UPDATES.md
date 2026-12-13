@@ -82,3 +82,11 @@ WARNING: Failing to configure the settings properly might cause a crash so try t
   - `-k` / `--kernel <version>` filters by router kernel version.
   - `-p` / `--port <number>` filters by service port. Omit it to search across all ports.
 </details>
+
+
+<details>
+<summary>Update 0.3.0</summary>
+
+- Added Settings GUI for new version of the game! using it is pretty simple as you just launch it with `settings -g` and select your catagory, make your changes, and if you want to save it press stage, if thats all you have to do then press save stages`
+</details>
+
