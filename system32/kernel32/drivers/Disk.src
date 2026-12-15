@@ -552,6 +552,8 @@ Disk = {"require":"file","classID":"disk"}
         if folders isa Error then return "*unknown"
         if len(folders) == 0 then return "*observer"
         for f in folders
+            if not typeof(f).lower == "file" and not typeof(f).lower == "plant" then continue
+            if not f.hasIndex("permissions") then continue
             perms = f.permissions
             user = perms[1:4]
             grp = perms[4:7]

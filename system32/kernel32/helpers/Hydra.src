@@ -88,8 +88,14 @@ Hydra = {}
     end function
     Hydra.TestHash = function(testHash)
         target = self.TestCases.SeededHash.hash
-        if md5(testHash) == target then return self.success_print(testHash)
-        if md5(testHash.lower) == target then return self.success_print(testHash.lower)
+        if md5(testHash) == target then
+            self.TestCases.SeededHash.password = testHash
+            return self.success_print(testHash)
+        end if
+        if md5(testHash.lower) == target then
+            self.TestCases.SeededHash.password = testHash.lower
+            return self.success_print(testHash.lower)
+        end if
         return false
     end function
 
@@ -194,7 +200,7 @@ Option: "
         "Shell":{"user":"root","pass":null,"shell":null,"set_gco":false},
         "Email":{"email":null,"pass":null},
         "Service":{"ip":null,"port":null,"user":null,"pass":null},
-        "SeededHash":{"hash":null,"ip":null},
+        "SeededHash":{"hash":null,"ip":null,"password":null},
         "UnknownSeedHash":{"hash":null},
         "Passwordsonly":{"max":10000,"generated":[]},
         "Wifi":{"essid":null,"bssid":null,"pass":null,"pc":null},

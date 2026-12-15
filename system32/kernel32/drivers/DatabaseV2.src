@@ -2,6 +2,8 @@
 Database = {}
 Database.Data = {}
 Database.Schemas = {}
+// Raw on-disk snapshots used for three-way cache refreshes.
+Database.Baselines = {}
 Database.format = "SPIDERDB2" + char(28)
 Database.source = "/sys/spider/db"
 
@@ -50,6 +52,7 @@ Database.init =function(shell=null)
     if source == null or not source.is_folder then return Error.New("InvalidPath","Database source must be a folder: " + self.source,"DatabaseInit")
     self.Data = {}
     self.Schemas = {}
+    self.Baselines = {}
     self._init = true
     logger.debug("Database initialized successfully at: " + self.source,"Database")
     return self
@@ -98,6 +101,7 @@ Database.create_database=function(Name)
     end if
     self.Data[Name] = {}
     self.Schemas[Name] = {}
+    self.Baselines[Name] = ""
     return Success.New("Database created successfully: " + Name)
 end function
 
@@ -376,12 +380,29 @@ end function
 Database.save_database = function(db_name)
     if not self.Data.hasIndex(db_name) then return Error.New("DatabaseNotFound","Database not found: "+db_name,"DatabaseSave")
     folder = self.computer.obj.File(self.source + "/" + db_name)
-    if folder == null then 
+    if folder == null then
+        if self.Baselines.hasIndex(db_name) then
+            if self.Baselines[db_name] != "" then return Error.New("DatabaseConflict","Database was removed on disk: " + db_name,"DatabaseSave")
+        end if
         created = self.computer.create_folder(self.source,db_name)
         if created isa Error then return created.trace("DatabaseSave")
-    end if 
+        folder = self.computer.obj.File(self.source + "/" + db_name)
+    end if
+
+    // Merge disjoint changes from another instance before saving the cache.
+    refreshed = self.reload_database(db_name)
+    if refreshed isa Error then return refreshed.trace("DatabaseSave")
     file_text = self.serialize_database(db_name)
     if file_text isa Error then return file_text
+    saved_text = file_text
+
+    // Optimistic guard immediately before writing. This is not a file lock.
+    current = self.read_disk_text(db_name,folder)
+    if current isa Error then return current.trace("DatabaseSave")
+    if current != self.Baselines[db_name] then
+        return Error.New("DatabaseConflict","Database changed during save. Reload and retry: " + db_name,"DatabaseSave")
+    end if
+    if saved_text == current then return Success.New("Database already up to date: " + db_name)
     file_idx = 0 
 
     while len(file_text) > 0
@@ -396,6 +417,7 @@ Database.save_database = function(db_name)
         if file_obj isa Error then return file_obj.trace("DatabaseSave")
         written = file_obj.set_content(chunk)
         if written isa Error then return written.trace("DatabaseSave")
+        if not written then return Error.New("WriteError","Failed to save database chunk: " + write_file,"DatabaseSave")
         file_idx = file_idx + 1
     end while
 
@@ -405,7 +427,13 @@ Database.save_database = function(db_name)
         if stale_file isa Error then return stale_file.trace("DatabaseSave")
         written = stale_file.set_content("")
         if written isa Error then return written.trace("DatabaseSave")
+        if not written then return Error.New("WriteError","Failed to clear stale database chunk: " + stale_path,"DatabaseSave")
     end if
+    // Verify the saved payload before advancing the baseline.
+    verified = self.read_disk_text(db_name,folder)
+    if verified isa Error then return verified.trace("DatabaseSave")
+    if verified != saved_text then return Error.New("DatabaseConflict","Database verification failed: " + db_name,"DatabaseSave")
+    self.Baselines[db_name] = saved_text
     return Success.New("Database saved successfully: "+db_name)
 end function
 
@@ -445,7 +473,9 @@ Database.load_or_create = function(db_name, table=null, columns=null)
     return self.Data[db_name][table]
 end function
 
-Database.read_database = function(db_name, folder)
+// Read the same chunk format used by save_database, without touching the cache.
+Database.read_disk_text = function(db_name, folder)
+    if folder == null then return Error.New("DatabaseNotFound","Database not found on disk: " + db_name,"DatabaseLoad")
     if not folder.is_folder then return Error.New("InvalidPath","Database path must be a folder: " + db_name,"DatabaseLoad")
     db_text = ""
     file_idx = 0
@@ -459,11 +489,176 @@ Database.read_database = function(db_name, folder)
         db_text = db_text + chunk
         file_idx = file_idx + 1
     end while
+    return db_text
+end function
+
+Database.read_database = function(db_name, folder)
+    db_text = self.read_disk_text(db_name,folder)
+    if db_text isa Error then return db_text
     parsed = self.parse_content(db_text)
     if parsed isa Error then return parsed.trace("DatabaseLoad")
     self.Data[db_name] = parsed.rows
     self.Schemas[db_name] = parsed.schemas
+    self.Baselines[db_name] = db_text
     return parsed.rows
+end function
+
+// Null signifies an absent table or record; encoded values are always strings.
+Database.snapshot_schema = function(state,table)
+    if not state.rows.hasIndex(table) then return null
+    return self.encode_value(state.schemas[table])
+end function
+
+Database.snapshot_row = function(state,table,id)
+    if not state.rows.hasIndex(table) then return null
+    if not state.rows[table].hasIndex(id) then return null
+    values = self.row_values(state.schemas[table],state.rows[table][id])
+    if values isa Error then return values
+    return self.encode_value(values)
+end function
+
+Database.same_table = function(left,right,table)
+    ls = self.snapshot_schema(left,table)
+    if ls isa Error then return ls
+    rs = self.snapshot_schema(right,table)
+    if rs isa Error then return rs
+    if ls != rs then return false
+    if ls == null then return true
+    if len(left.rows[table]) != len(right.rows[table]) then return false
+    for id in left.rows[table].indexes
+        lv = self.snapshot_row(left,table,id)
+        if lv isa Error then return lv
+        rv = self.snapshot_row(right,table,id)
+        if rv isa Error then return rv
+        if lv != rv then return false
+    end for
+    return true
+end function
+
+Database.merge_rows = function(db_name,table,base_state,local_state,remote_state)
+    ids = {}
+    for state in [base_state,local_state,remote_state]
+        if not state.rows.hasIndex(table) then continue
+        for id in state.rows[table].indexes
+            ids[id] = true
+        end for
+    end for
+    merged = {}
+    for id in ids.indexes
+        bv = self.snapshot_row(base_state,table,id)
+        if bv isa Error then return bv
+        lv = self.snapshot_row(local_state,table,id)
+        if lv isa Error then return lv
+        rv = self.snapshot_row(remote_state,table,id)
+        if rv isa Error then return rv
+        chosen = local_state
+        signature = lv
+        if lv != rv then
+            if lv == bv then
+                chosen = remote_state
+                signature = rv
+            else if rv != bv then
+                return Error.New("DatabaseConflict","Both instances changed record " + id + " in " + db_name + "/" + table,"DatabaseReload")
+            end if
+        end if
+        if signature != null then merged[id] = chosen.rows[table][id]
+    end for
+    return merged
+end function
+
+// Three-way merge using the last disk snapshot as a common ancestor.
+// Schema changes are accepted only when the other side left that table alone,
+// or when both sides have the same schema. Record IDs remain unchanged.
+Database.merge_snapshots = function(db_name,base_state,local_state,remote_state)
+    tables = {}
+    for state in [base_state,local_state,remote_state]
+        for table in state.rows.indexes
+            tables[table] = true
+        end for
+    end for
+    merged = {"rows":{},"schemas":{}}
+    for table in tables.indexes
+        ls = self.snapshot_schema(local_state,table)
+        if ls isa Error then return ls
+        rs = self.snapshot_schema(remote_state,table)
+        if rs isa Error then return rs
+        if ls == rs then
+            if ls == null then continue
+            rows = self.merge_rows(db_name,table,base_state,local_state,remote_state)
+            if rows isa Error then return rows
+            merged.rows[table] = rows
+            merged.schemas[table] = local_state.schemas[table]
+        else
+            local_same = self.same_table(local_state,base_state,table)
+            if local_same isa Error then return local_same
+            remote_same = self.same_table(remote_state,base_state,table)
+            if remote_same isa Error then return remote_same
+            chosen = local_state
+            if local_same then
+                chosen = remote_state
+            else if not remote_same then
+                return Error.New("DatabaseConflict","Conflicting schema/table changes in " + db_name + "/" + table,"DatabaseReload")
+            end if
+            if chosen.rows.hasIndex(table) then
+                merged.rows[table] = chosen.rows[table]
+                merged.schemas[table] = chosen.schemas[table]
+            end if
+        end if
+    end for
+    return merged
+end function
+
+Database.reload_database = function(db_name)
+    if not self._init then
+        result = self.init()
+        if result isa Error then return result.trace("DatabaseReload")
+    end if
+    folder = self.computer.obj.File(self.source + "/" + db_name)
+    latest = self.read_disk_text(db_name,folder)
+    if latest isa Error then return latest.trace("DatabaseReload")
+    if not self.has_database(db_name) then
+        parsed = self.parse_content(latest)
+        if parsed isa Error then return parsed.trace("DatabaseReload")
+        self.Data[db_name] = parsed.rows
+        self.Schemas[db_name] = parsed.schemas
+        self.Baselines[db_name] = latest
+        return true
+    end if
+    if not self.Baselines.hasIndex(db_name) then return self.fail("Missing database baseline: " + db_name)
+    if latest == self.Baselines[db_name] then return true
+    base_state = self.parse_content(self.Baselines[db_name])
+    if base_state isa Error then return base_state.trace("DatabaseReload")
+    remote_state = self.parse_content(latest)
+    if remote_state isa Error then return remote_state.trace("DatabaseReload")
+    local_state = {"rows":self.Data[db_name],"schemas":self.Schemas[db_name]}
+    merged = self.merge_snapshots(db_name,base_state,local_state,remote_state)
+    if merged isa Error then return merged
+    // Publish only after the entire database has merged successfully.
+    self.Data[db_name] = merged.rows
+    self.Schemas[db_name] = merged.schemas
+    self.Baselines[db_name] = latest
+    return true
+end function
+
+Database.reload_databases = function
+    if not self._init then
+        result = self.init()
+        if result isa Error then return result.trace("DatabaseReload")
+    end if
+    source = self.computer.obj.File(self.source)
+    if source == null or not source.is_folder then return self.fail("Invalid database source: " + self.source)
+    count = 0
+    for db_name in self.Data.indexes
+        if self.computer.obj.File(self.source + "/" + db_name) == null then
+            return Error.New("DatabaseConflict","Cached database is missing on disk: " + db_name,"DatabaseReload")
+        end if
+    end for
+    for folder in source.get_folders
+        result = self.reload_database(folder.name)
+        if result isa Error then return result
+        count = count + 1
+    end for
+    return Success.New("Database caches refreshed: " + count)
 end function
 
 Database.load_databases = function
@@ -478,7 +673,11 @@ Database.load_databases = function
     databases = source.get_folders // We only want folders, not files
     for db_folder in databases
         logger.debug("Loading: " + db_folder.name,"Database")
-        result = self.read_database(db_folder.name, db_folder)
+        if self.has_database(db_folder.name) then
+            result = self.reload_database(db_folder.name)
+        else
+            result = self.read_database(db_folder.name, db_folder)
+        end if
         if result isa Error then return result
     end for
     return Success.New("Databases loaded successfully: " + len(self.Data.indexes))

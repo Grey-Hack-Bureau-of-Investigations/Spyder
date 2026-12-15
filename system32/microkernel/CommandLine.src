@@ -123,24 +123,29 @@ Interface.Loop = function(session=null)
         input = user_input(command_line,0,0,true)
         if input == null then continue
         Sys.stdout.write(" ")
+        // we utilize this because sometimes i forget..
+        res = {"output":"?","update":false,"data":null}
         result = CommandLoader.Execute(input, session)
 
-        if result.hasIndex("update") and result.update == true and (result.data isa Session or result.data isa System) then
-            session.active = false
-
-            session = result.data 
-            session.active = true
-        end if
+        if result.hasIndex("output") then res.output = result.output
+        if result.hasIndex("update") then res.update = result.update
+        if result.hasIndex("data") then res.data = result.data
 
         if result isa Error then
             Kernel.Errors.push(result.trace("Interface.Loop"))
             logger.error(result)
             continue 
         else if result != null then
-            result.output = str(result.output)
-            if result.output == null then result.output = ""
-            if result.output.hasIndex(char(10)) then result.output = result.output.replace(char(10), "\n<"+Settings.OUTPUT.output+">")
-            Sys.stdout.write("<"+Settings.OUTPUT.output+">" + result.output.strip())
+            if res.update == true and (res.data isa Session or res.data isa System) then
+                session.active = false
+                session = res.data 
+                session.active = true
+            end if
+
+            res.output = str(res.output)
+            if res.output == null then res.output = ""
+            if res.output.hasIndex(char(10)) then res.output = res.output.replace(char(10), "\n<"+Settings.OUTPUT.output+">")
+            Sys.stdout.write("<"+Settings.OUTPUT.output+">" + res.output.strip())
             continue 
         else
             print(self.unkown_command_message.replace("{CMD}", input))

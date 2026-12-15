@@ -20,11 +20,95 @@ BruteForce._debug = function(msg)
     logger.debug(msg, "BruteForce")
 end function
 
+// Update existing records by their original hash, never by password syntax.
+BruteForce.__update_hash__ = function(original_hash,password)
+    db = Kernel.Database
+    updated = 0
+    for table in ["Mail","Bank","Cracked"]
+        if not db.has_table("Credentials",table) then continue
+        result = db.update_where("Credentials",table,{"password":original_hash},{"password":password})
+        if result isa Error then return result.trace("BruteForce.UpdateHash")
+        updated = updated + result
+    end for
+    return updated
+end function
+
+// Merge the latest cache first and save once per completed operation.
+// accounts uses the existing Cracked.user key format supplied by each caller.
+BruteForce.__persist_cracked__ = function(hashes,accounts=null)
+    if not Kernel.__inits__.database then return 0
+    db = Kernel.Database
+    if not db then return Error.New("DatabaseUnavailable","Database is unavailable.","BruteForce")
+    result = db.load_database("Credentials")
+    if result isa Error then return result.trace("BruteForce")
+    result = db.reload_database("Credentials")
+    if result isa Error then return result.trace("BruteForce")
+
+    // Support legacy tables without named columns, using the existing schemas.
+    schemas = {"Mail":["mail_account","password"],"Bank":["bank_account","password"],"Cracked":["user","password"]}
+    for table in schemas.indexes
+        if not db.has_table("Credentials",table) then continue
+        columns = db.get_columns("Credentials",table)
+        if columns isa Error then return columns.trace("BruteForce")
+        if len(columns) == 0 then
+            result = db.define_schema("Credentials",table,schemas[table])
+            if result isa Error then return result.trace("BruteForce")
+        end if
+    end for
+
+    updated = 0
+    for original_hash in hashes.indexes
+        password = hashes[original_hash]
+        if not password isa string then continue
+        if md5(password) != original_hash then continue
+        result = self.__update_hash__(original_hash,password)
+        if result isa Error then return result
+        updated = updated + result
+    end for
+
+    if accounts != null then
+        if len(accounts) > 0 then
+            result = db.load_or_create("Credentials","Cracked",["user","password"])
+            if result isa Error then return result.trace("BruteForce")
+            for user in accounts.indexes
+                result = db.update_where("Credentials","Cracked",{"user":user},{"password":accounts[user]})
+                if result isa Error then return result.trace("BruteForce")
+                if result == 0 then
+                    result = db.add_records("Credentials","Cracked",{"user":user,"password":accounts[user]})
+                    if result isa Error then return result.trace("BruteForce")
+                end if
+                updated = updated + 1
+            end for
+        end if
+    end if
+    if updated > 0 then
+        result = db.save_database("Credentials")
+        if result isa Error then return result.trace("BruteForce")
+    end if
+    self._debug("Credential database updates: " + updated)
+    return updated
+end function
+
 BruteForce.__crack_hash__ = function(hs,hydra)
-        hydra.TestCases.SeededHash.hash = hs
-        hydra.testcase = @hydra.TestHash
-        password = hydra.run
-        return {"output": password,"data":password}
+    hydra.TestCases.SeededHash.hash = hs
+    hydra.TestCases.SeededHash.password = null
+    hydra.testcase = @hydra.TestHash
+    output = hydra.run
+    if output isa Error then return output.trace("BruteForce")
+    password = hydra.TestCases.SeededHash.password
+    warning = ""
+    if password isa string then
+        if md5(password) == hs then
+            hashes = {}
+            hashes[hs] = password
+            result = self.__persist_cracked__(hashes)
+            if result isa Error then
+                warning = "\nCredential DB update failed: " + result.msg
+                logger.warn(warning)
+            end if
+        end if
+    end if
+    return {"output":output+warning,"data":output}
 end function
 
 BruteForce.__brute_user__ = function(session,user,hydra,set)
@@ -35,13 +119,13 @@ BruteForce.__brute_user__ = function(session,user,hydra,set)
         // Use the public IP and username as the credential lookup key.
         key = session.ip + "@" + user
         cached = []
-        db = false
-        if Kernel.__inits__.database then
-            er = Kernel.Database.load_or_create("Credentials", "Cracked", ["user","password"])
+        if Kernel.__inits__.database and Kernel.Database then
+            er = Kernel.Database.load_database("Credentials")
+            if not er isa Error then er = Kernel.Database.reload_database("Credentials")
+            if not er isa Error then er = Kernel.Database.load_or_create("Credentials", "Cracked", ["user","password"])
             if er isa Error then
-                logger.debug(er.msg, "BruteForce")
+                logger.warn("Credential DB refresh failed: " + er.msg)
             else
-                db = true
                 records = Kernel.Database.find("Credentials", "Cracked", {"user":key})
                 if records isa Error then
                     logger.debug(records.msg, "BruteForce")
@@ -78,20 +162,14 @@ BruteForce.__brute_user__ = function(session,user,hydra,set)
         if rce isa Error then return rce.trace("BruteForceCMD")
         if result == null then return Error.New("HydraFailure","Failed to find user password","BruteForce")
         if result.shell and typeof(result.shell) == "shell" then
-            if db and result.hasIndex("password") then
+            if result.hasIndex("password") then
                 if result.password isa string then
-                    er = Kernel.Database.update_where("Credentials", "Cracked", {"user":key}, {"password":result.password})
-                    if er isa Error then
-                        logger.debug(er.msg, "BruteForce")
-                    else
-                        if er == 0 then er = Kernel.Database.add_records("Credentials", "Cracked", {"user":key,"password":result.password})
-                        if er isa Error then
-                            logger.debug(er.msg, "BruteForce")
-                        else
-                            er = Kernel.Database.save_database("Credentials")
-                            if er isa Error then logger.debug(er.msg, "BruteForce")
-                        end if
-                    end if
+                    hashes = {}
+                    hashes[md5(result.password)] = result.password
+                    accounts = {}
+                    accounts[key] = result.password
+                    er = self.__persist_cracked__(hashes,accounts)
+                    if er isa Error then logger.warn("Credential DB update failed: " + er.msg)
                 end if
             end if
             shell = Shell.New(result.shell)
@@ -115,12 +193,17 @@ end function
 BruteForce.__brute_disk_passwords__ = function(session,hydra)
     passwords = session.disk.passwords
     to_map = {}
-    for password in passwords
-        to_map[password.value] = false 
+    for account in passwords
+        candidate = account.value
+        if not candidate isa string then continue
+        if not is_match(candidate,"^[0-9a-f]{32}$") then continue
+        to_map[candidate] = false
     end for
-    self._debug("Starting brute force on disk passwords: "+to_map)
+    if len(to_map) == 0 then return Error.New("HydraError","No uncracked MD5 hashes found on the current disk.","BruteForce")
+    self._debug("Starting brute force on " + len(to_map) + " disk password hash(es)")
 
     hydra.TestCases.RefMap.to_crack = to_map
+    hydra.TestCases.RefMap.cracked = {}
     hydra.testcase = @hydra.TestMap
     err = hydra.run
     if err isa Error then return err.trace("BruteForce")
@@ -134,43 +217,37 @@ BruteForce.__brute_disk_passwords__ = function(session,hydra)
         return Error.New("HydraError","No passwords were cracked","BruteForce")
     end if
 
-    self._debug("Updating session disk passwords: "+session.disk.passwords)
+    self._debug("Updating session disk password cache")
+    confirmed = {}
+    for original_hash in cracked.indexes
+        password = cracked[original_hash]
+        if not password isa string then continue
+        if md5(password) == original_hash then confirmed[original_hash] = password
+    end for
+    accounts = {}
     for account in session.disk.passwords
         user = account.key
         pw = account.value
-        if cracked.hasIndex(pw) then
-            if cracked[pw] != false then
-                session.disk.passwords[user] = cracked[pw]
-            end if
-        end if 
+        if confirmed.hasIndex(pw) then
+            session.disk.passwords[user] = confirmed[pw]
+            accounts[user] = confirmed[pw]
+        end if
     end for
-    self._debug("Session disk passwords after update: "+session.disk.passwords)
+    self._debug("Updated " + len(accounts) + " disk account(s)")
 
-    pp = ""
-
-    if Kernel.__inits__.database then
-        er = Kernel.Database.load_or_create("Credentials", "Cracked",["user","password"])
-        if er isa Error then logger.debug(er.msg, "BruteForce")
-        db = true 
-    else 
-        db = false 
+    er = self.__persist_cracked__(confirmed,accounts)
+    warning = ""
+    if er isa Error then
+        warning = "\nCredential DB update failed: " + er.msg
+        logger.warn(warning)
     end if
 
+    pp = ""
     for ac in session.disk.passwords
         pp = pp + "<"+Settings.OUTPUT.primary+">" + ac.key + " : <"+Settings.OUTPUT.secondary+">" + ac.value + "\n"
-        if db then
-            if len(ac.value) == len(md5(ac.value)) then continue 
-            er = Kernel.Database.add_records("Credentials", "Cracked", {"user": ac.key, "password": ac.value})
-            if er isa Error then logger.debug(er.msg, "BruteForce")
-            table = ["Mail","Bank"][not ac.value.is_match("\@")]
-            result = Kernel.Database.update_where("Credentials",table,{"password":md5(ac.value)},{"password": ac.value})
-                    if result isa Error then continue 
-                    self._debug("Updated " + result + " record(s)")
-                    Kernel.Database.save_database("Credentials")
-        end if 
     end for
 
-    return {"data":session.disk.passwords, "output":"Updated passwords\n"+pp, "update":true}
+    return {"data":session.disk.passwords, "output":"Updated passwords\n"+pp+warning, "update":true}
 end function
 
 

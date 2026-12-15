@@ -3,14 +3,15 @@ SqlLightCMD = {
     "name":"sqlight",
     "description":"Browse the kernel database and display stored records.",
     "short_desc":"Browse databases, tables, and records.",
-    "usage":"sql [<database> [<table> [--columns <columns>] [--ids] [--limit <rows>]]]",
-    "examples": ["sql", "sql Inventory Products --columns name,price --limit 10"],
+    "usage":"sql [<database> [<table>]] [--reload] [--columns <columns>] [--ids] [--limit <rows>]",
+    "examples": ["sql", "sql Inventory Products --columns name,price --limit 10", "sql Credentials --reload"],
     "alias":"sql",
     "args":[
         Arg.New("database","string","d").Info("Database to browse. Omit to list databases.").Default(""),
         Arg.New("table","string","t").Info("Table to display. Omit to list tables.").Default(""),
         Kwarg.New("columns","string","c").Info("Comma-separated column names.").Default(""),
         Kwarg.New("ids","bool","i").Info("Include record IDs.").Default(false),
+        Kwarg.New("reload","bool","r").Info("Refresh the cache from disk, preserving non-conflicting local changes.").Default(false),
         Kwarg.New("limit","int","l").Info("Maximum rows to display. Use 0 for all rows.").Default("20")
     ]
 }
@@ -21,6 +22,15 @@ SqlLightCMD.__run__ = function(session,args)
 
     db = Kernel.Database
     if not db then return Error.New("DatabaseUnavailable","The kernel database is unavailable.","sqlight")
+    if args.reload then
+        if args.database == "" then
+            refreshed = db.reload_databases()
+        else
+            refreshed = db.reload_database(args.database)
+        end if
+        if refreshed isa Error then return refreshed.trace("sqlight")
+        logger.info("Database cache refreshed.")
+    end if
     if args.database == "" then
         names = db.list_databases()
         output = []

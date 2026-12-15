@@ -1,3 +1,4 @@
+// @ignore-file unresolved-reference
 GrepCMD = {
     "name": "globalregex",
     "alias": "grep",
@@ -13,11 +14,9 @@ GrepCMD = {
         Kwarg.New("invert_match","bool","v").Description("Invert the match to select non-matching lines.").Default(false),
         Kwarg.New("piped","bool","PIPED").Description("Indicates if the input is piped from another command.").Default(false),
         Kwarg.New("count","bool","c").Description("Only output the count of matching lines.").Default(false),
-        //Kwarg.New("filenames","bool","l").Description("Print the file name for each match.").Default(false),
         Kwarg.New("line_numbers","bool","n").Description("Prefix each matching line with its line number in the file.").Default(false),
-
         Arg.New("pattern","string","p").Description("The regex pattern to search for.").Required(true),
-        Arg.New("file","path","f").Description("The path of  a text file to search through.").Default(null),
+        Arg.New("file","path","f").Description("The path of a text file to search through.").Default(null),
     ]
 }
 
@@ -29,58 +28,65 @@ GrepCMD.ValidOptions = {
     "ignore_pattern_whitespace": "x"
 }
 
-GrepCMD.__helper__ = function(data,patern)
-
-end function
-
-
-
 GrepCMD.__run__ = function(session,args)
     input_text = ""
-    if args.piped then 
-        if not Kernel.CommandPiping.output then 
-            return Error.New("NoPipedInput","The --piped flag was set but no piped input was found in the session.","GrepCMD")
-        end if
-        
-        input_text = Kernel.CommandPiping.output
-        input_data = Kernel.CommandPiping.data
-        // Clear the piped data after consuming it
+    if args.piped then
+        pipe = Kernel.CommandPiping
+        if not pipe.hasIndex("output") then return Error.New("NoPipedInput","No piped input found.","GrepCMD")
+        if pipe.output == null then return Error.New("NoPipedInput","No piped input found.","GrepCMD")
+        if pipe.output isa number and pipe.output == false then return Error.New("NoPipedInput","No piped input found.","GrepCMD")
+        input_text = str(pipe.output)
         Kernel.CommandPiping = {"output":false,"error":false,"data":false}
-
-    else if args.file != "" then 
+    else if args.file != null and args.file != "" then
         file_obj = session.disk.grab_file(args.file)
         if file_obj isa Error then return file_obj.trace("GrepCMD")
+        if file_obj.is_folder or file_obj.is_binary then return Error.New("InvalidFile","Expected a text file.","GrepCMD")
+        if not file_obj.has_permission("r") then return Error.New("PermissionDenied","Cannot read file.","GrepCMD")
         input_text = file_obj.get_content()
-        input_data = file_obj.get_content()
-    else 
-        return Error.New("NoInput","No input provided. Please provide a file or use piped input with the --piped flag.","GrepCMD")
+        if input_text isa Error then return input_text.trace("GrepCMD")
+        if not input_text isa string then return Error.New("ReadError","Unable to read file content.","GrepCMD")
+    else
+        return Error.New("NoInput","Provide a file or piped input.","GrepCMD")
     end if
 
-    input_lines = input_text.to_lines
-    
-    logger.debug("grep: input lines: " + len(input_lines), "GrepCMD")
-    idx = -1
-    print_data = []
-    print_out=""
+    pattern = args.pattern
     opts = "none"
-    if args.ignore_case then opts = "i" 
- 
-    while len(input_lines) > 0
-        line = input_lines.pull()
-        idx = idx + 1
-        if line.trim == "" then continue
-        match = is_match(line,args.pattern,opts) 
-        if match or (not match and args.invert_match) then
-            if args.line_numbers then print_out = print_out + "["+idx+"] " 
-            print_out = print_out + line + char(10)
-            print_data.push(line)
+    if args.ignore_case then opts = "i"
+    if args.whole_word then pattern = "(?<!\w)(?:" + pattern + ")(?!\w)"
+
+    input_lines = []
+    if input_text != "" then
+        input_text = input_text.replace(char(13) + char(10),char(10))
+        input_lines = input_text.split(char(10))
+        if len(input_lines) > 0 then
+            if input_lines[-1] == "" then input_lines = input_lines[:-1]
         end if
-    end while
-
-    if args.count then 
-        print_out = print_data.len
     end if
-    return {"output":print_out,"data":print_data}
 
-    // Perform regex search on input_text using args.pattern and other flags, then format output based on flags like --count, --filenames, etc.
+    print_data = []
+    output_lines = []
+    idx = 0
+    match_count = 0
+    logger.debug("grep: input lines: " + len(input_lines),"GrepCMD")
+
+    for line in input_lines
+        idx = idx + 1
+        matched = is_match(line,pattern,opts)
+        if matched == null or matched isa string then return Error.New("RegexError","Invalid regex or matching failure.","GrepCMD")
+        if args.invert_match then matched = not matched
+        if not matched then continue
+        match_count = match_count + 1
+        print_data.push(line)
+        if args.count then continue
+        if args.line_numbers then
+            output_lines.push("[" + idx + "] " + line)
+        else
+            output_lines.push(line)
+        end if
+    end for
+
+    if args.count then return {"output":str(match_count),"data":print_data}
+    print_out = output_lines.join(char(10))
+    if len(output_lines) > 0 then print_out = print_out + char(10)
+    return {"output":print_out,"data":print_data}
 end function

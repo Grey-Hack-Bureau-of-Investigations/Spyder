@@ -24,21 +24,25 @@ SettingsGUI.Init = function(kernel, settings)
     return app
 end function
 
+
+//@reminder
+// Has to be manualy configured for now. Can be extended to automatically detect secret keys in the future. 
 SettingsGUI.is_standard = function(category,key)
     return category == "ENCRYPTION" and key == "default_standard"
 end function
 
+// Has to be manualy configured for now. Can be extended to automatically detect secret keys in the future. 
 SettingsGUI.is_style = function(category,key)
     return category == "CLI" and ["kernel_style","session_style","system_style"].indexOf(key) != null
 end function
 
+// Has to be manualy configured for now. Can be extended to automatically detect secret keys in the future. 
 SettingsGUI.is_secret = function(category,key)
     if category == "KEYS" and key != "enabled" then return true
     if category == "PROXIES" and key != "enabled" then return true
     return category == "EXPLOIT" and key == "autopassword"
 end function
 
-// Match the constraints of the existing Toml.load implementation.
 SettingsGUI.safe_text = function(text)
     if text.indexOf(char(10)) != null or text.indexOf(char(13)) != null then return false
     if text.indexOf(" = ") != null or text.indexOf(char(34)) != null then return false
@@ -94,7 +98,6 @@ SettingsGUI.notice = function(message)
     self.status.set_text(message + " | Staged: " + str(self.count_pending()))
 end function
 
-// List entries are plain strings (64 UTF-16 units maximum).
 SettingsGUI.display_value = function(category,key,value)
     if self.is_secret(category,key) then return "********"
     if value isa number and not self.is_standard(category,key) then
@@ -150,6 +153,7 @@ SettingsGUI.change_page = function(direction)
 end function
 
 // GUI colors require #RRGGBB; expand shorthand without changing the saved value.
+// Test if #RGB and orange works
 SettingsGUI.preview_color = function(value)
     if not value isa string then return null
     if not value.is_match("^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$") then return null
@@ -302,7 +306,6 @@ SettingsGUI.flush_section = function(output,category,written)
     end for
 end function
 
-// Preserve unrelated lines (including CLI templates and comments).
 // Only update in-memory settings after the single file write succeeds.
 SettingsGUI.save = function
     if self.count_pending() == 0 then

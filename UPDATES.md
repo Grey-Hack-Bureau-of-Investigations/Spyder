@@ -90,3 +90,33 @@ WARNING: Failing to configure the settings properly might cause a crash so try t
 - Added Settings GUI for new version of the game! using it is pretty simple as you just launch it with `settings -g` and select your catagory, make your changes, and if you want to save it press stage, if thats all you have to do then press save stages`
 </details>
 
+
+<details>
+<summary>Update 0.3.2</summary>
+
+- Reworked the `grep` command to improve stability, performance, and error handling.
+- Fixed inverted matching (`-v`) incorrectly returning both matching and non-matching lines.
+- Implemented whole-word matching (`-w`).
+- Fixed line numbering (`-n`) to start at 1 instead of 0.
+- Improved count mode (`-c`) and compatibility with chained commands.
+- Fixed empty piped output causing subsequent `grep` commands to fail.
+- Improved file validation, read permission checks, and blank line handling in `grep`.
+- Improved CommandLoader stability by normalizing piped output into strings before passing it to subsequent commands.
+- Fixed a runtime error in command piping caused by attempting to validate arguments before checking for parser errors.
+- Fixed a bug in BruteForce preventing cracked email passwords from updating the Mail database.
+- Unified credential database updates across `brute -h`, `brute -d`, and `brute -u`.
+- Hydra now retains raw cracked passwords separately from formatted command output.
+- Improved credential updates by matching records against their original password hashes.
+- Reduced duplicate entries in the Cracked database.
+- Optimized BruteForce database writes by saving once per cracking operation.
+- Added automatic database merging before saving to prevent stale caches from overwriting existing progress.
+- Added database conflict detection to prevent conflicting record and schema changes from silently overwriting each other.
+
+
+## Database Reloading
+
+- `sql -r` / `sql --reload` - Reload all databases.
+- `sql Credentials -r` - Reload a specific database.
+- `sql Credentials Mail -r` - Reload a database and display a specific table.
+
+</details>
