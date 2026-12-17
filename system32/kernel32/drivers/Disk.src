@@ -574,6 +574,7 @@ Disk = {"require":"file","classID":"disk"}
         found = []
         if s == "/" and type == 3 and dir == null and not all then return self.root
         if s == null then s = "/"
+                
         for file in self.tree
             if not is_match(file.path,escape(s)) then continue
             if dir != null and not is_match(file.parent.path,escape(dir)) then continue
@@ -592,6 +593,7 @@ Disk = {"require":"file","classID":"disk"}
                 continue
             end if 
         end for
+
         logger.debug("Found "+len(found)+" matches for: "+s, "Disk")
         if len(found) != 0 then 
             if all then return found else return found[0]

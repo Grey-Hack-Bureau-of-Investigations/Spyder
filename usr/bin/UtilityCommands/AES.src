@@ -11,7 +11,7 @@ AesCMD = {
         Kwarg.New("decrypt","bool","d").Info("Sets the Decryption mode"),
         Kwarg.New("file","path","f").Info("Source file to read from"),
         Kwarg.New("text","string","t").Info("Text to encrypt insead of file"),
-        Kwarg.New("standard","int","s").Info("AES standard to use: 64,128,192,256,512").Default(256).Enum(["64","128","192","256","512"]),
+        Kwarg.New("standard","int","s").Info("AES standard to use: 64,128,192,256,512").Default(256).Enum([64,128,192,256,512]),
         Kwarg.New("encryption_key","string","k").Info("Key to Encrypt/Decrypt the file/text"),
         Kwarg.New("file_destination","path","fd").Info("file path to save the encryption/decryption results to"),
         Kwarg.New("hex_input","bool","hi").Info("Indicates if the input text is in hexadecimal format instead of raw text"),
@@ -40,9 +40,10 @@ AesCMD.__run__= function(session,args)
     if not args.encrypt and not args.decrypt then return Error.New("InvalidArguments","You Really Should provide an option(-e/-d), thats kinda the whole point of the command.","AES.CMD")
     aes_text =""
 
+    if not args.standard isa number then args.standard = to_int(args.standard)
+    if AES.SupportedSizes.indexOf(args.standard) == null then return Error.New("UnsupportedStandard","The AES standard "+str(args.standard)+" is not supported.","AES.CMD")
+    bits = args.standard
     
-    if not AES.SupportedSizes.indexOf(args.standard) then return Error.New("UnsupportedStandard","The AES standard "+str(args.standard)+" is not supported.","AES.CMD")
-
     if args.file and args.file != "" then 
         src = session.disk.grab_file(args.file)
         if src isa Error then return src.trace("AES.CMD")
@@ -69,7 +70,6 @@ AesCMD.__run__= function(session,args)
     end if 
     if not aes_text isa string or aes_text == "" then return Error.New("InvalidInput","Input can not be null","AES.CMD")
 
-    bits= args.standard
     if bits == 64 then
         cipher = Kernel.Cipher64
     else if bits == 128 then

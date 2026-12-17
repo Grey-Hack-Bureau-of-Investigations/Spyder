@@ -1,0 +1,527 @@
+// @ignore-file unresolved-reference
+// Spyder SQL-style, read/write database browser for DatabaseV2.
+// Usage: app = DatabaseGUI.Init(Kernel.Database); result = app.run()
+DatabaseGUI = {}
+
+DatabaseGUI.Init = function(db)
+    app = new DatabaseGUI
+    app.db = db
+    app.databases = []
+    app.tables = []
+    app.schema = []
+    app.columns = []
+    app.rows = {}
+    app.ids = []
+    app.database = null
+    app.table = null
+    app.page = 0
+    app.pageSize = 10
+    app.columnPage = 0
+    app.columnSize = 3
+    app.selected = -1
+    return app
+end function
+
+DatabaseGUI.notice = function(message)
+    self.status.set_text(self.clean(message,240))
+end function
+
+DatabaseGUI.clean = function(value,width=32)
+    text = str(value)
+    text = text.replace(char(10)," ").replace(char(13)," ").replace(char(9)," ")
+    if len(text) > width then text = text[0:width-3] + "..."
+    return text
+end function
+
+DatabaseGUI.clear_result = function
+    self.rows = {}
+    self.ids = []
+    self.columns = []
+    self.page = 0
+    self.columnPage = 0
+    self.selected = -1
+    self.render()
+end function
+
+// Lists use -1 for no selection. set_items automatically clears selection.
+// Dropdowns are different: set_items resets their selection to 0.
+DatabaseGUI.list_items = function(control,items,selected=-1)
+    // Never programmatically select a list item; selection is event-driven.
+    labels = []
+    for item in items
+        labels.push(self.clean(item,64))
+    end for
+    control.set_items(labels)
+end function
+
+DatabaseGUI.render = function
+    first = self.page * self.pageSize
+    last = first + self.pageSize
+    if last > len(self.ids) then last = len(self.ids)
+    startColumn = self.columnPage * self.columnSize
+    idLabels = []
+    if first < last then
+        for id in self.ids[first:last]
+            idLabels.push(self.clean(id,24))
+        end for
+    end if
+    self.list_items(self.idList,idLabels,self.selected)
+    for slot in range(0,self.columnSize-1)
+        index = startColumn + slot
+        values = []
+        title = "--"
+        if index < len(self.columns) then
+            column = self.columns[index]
+            title = self.clean(column,24)
+            if first < last then
+                for id in self.ids[first:last]
+                    row = self.rows[id]
+                    value = row
+                    if row isa map then value = row[column]
+                    values.push(self.clean(value,28))
+                end for
+            end if
+        end if
+        self.headers[slot].set_text(title)
+        self.list_items(self.cells[slot],values,self.selected)
+        self.cells[slot].set_enabled(len(values) > 0)
+    end for
+    shown = first + 1
+    if last == 0 then shown = 0
+    self.pageLabel.set_text(str(shown) + "-" + str(last) + " / " + str(len(self.ids)) + " rows")
+    self.prevPage.set_enabled(self.page > 0)
+    self.nextPage.set_enabled(last < len(self.ids))
+    self.prevColumn.set_enabled(self.columnPage > 0)
+    self.nextColumn.set_enabled(startColumn + self.columnSize < len(self.columns))
+    self.detail.set_text("Select a record to inspect its values.")
+    // Keep dropdown options nonempty and selection valid.
+    if len(self.schema) == 0 or len(self.schema) > 100 then
+        self.editField.set_items(["No columns available"])
+        self.editField.set_enabled(0)
+    else
+        fieldLabels = []
+        for field in self.schema
+            fieldLabels.push(self.clean(field,64))
+        end for
+        self.editField.set_items(fieldLabels)
+        self.editField.set_enabled(1)
+    end if
+    self.editValue.set_value("")
+    self.draft = {}
+    self.confirmDelete.set_value(0)
+    self.draftLabel.set_text("Insert draft: 0 fields")
+end function
+
+DatabaseGUI.inspect = function(index)
+    absolute = self.page * self.pageSize + index
+    if index < 0 then
+        self.selected = -1
+        self.confirmDelete.set_value(0)
+        self.detail.set_text("Select a record to inspect its values.")
+        return
+    end if
+    if index >= self.pageSize or absolute >= len(self.ids) then return
+    if self.selected != index then self.confirmDelete.set_value(0)
+    self.selected = index
+    id = self.ids[absolute]
+    row = self.rows[id]
+    parts = ["ID: " + self.clean(id,80)]
+    if row isa map then
+        for column in self.columns
+            parts.push(self.clean(column,32) + ": " + self.clean(row[column],100))
+        end for
+    else
+        parts.push(self.clean(row,180))
+    end if
+    self.detail.set_text(self.clean(parts.join(" | "),240))
+end function
+
+DatabaseGUI.select_database = function(index)
+    self.database = null
+    self.table = null
+    self.tables = []
+    self.schema = []
+    self.list_items(self.schemaList,[])
+    self.query.set_value("")
+    self.clear_result()
+    if index >= 0 and index < len(self.databases) then
+        self.database = self.databases[index]
+        result = self.db.list_tables(self.database)
+        if result isa Error then
+            self.list_items(self.tableList,[])
+            self.notice(result.msg)
+            return
+        end if
+        self.tables = result
+        if len(self.tables) > 100 then self.tables = self.tables[:100]
+    end if
+    self.list_items(self.tableList,self.tables)
+    self.heading.set_text("Select a table")
+    self.notice(str(len(self.tables)) + " table(s)")
+end function
+
+DatabaseGUI.refresh = function(reload=false)
+    if reload then
+        result = self.db.reload_databases()
+        if result isa Error then
+            self.notice("Database reload failed: " + result.msg)
+            return
+        end if
+    end if
+    self.databases = self.db.list_databases()
+    if len(self.databases) > 100 then self.databases = self.databases[:100]
+    self.list_items(self.databaseList,self.databases)
+    self.select_database(-1)
+    if len(self.databases) == 0 then
+        self.notice("No databases found in " + self.db.source + ". Check source folder and permissions.")
+    else
+        self.notice(str(len(self.databases)) + " database(s). Select a database.")
+    end if
+end function
+
+DatabaseGUI.select_table = function(index)
+    if index < 0 then
+        self.table = null
+        self.schema = []
+        self.list_items(self.schemaList,[])
+        self.clear_result()
+        self.heading.set_text("Select a table")
+        return
+    end if
+    if self.database == null or index >= len(self.tables) then return
+    self.table = self.tables[index]
+    self.schema = []
+    self.list_items(self.schemaList,[])
+    self.clear_result()
+    self.heading.set_text(self.clean(self.database,40) + " / " + self.clean(self.table,40))
+    schema = self.db.get_columns(self.database,self.table)
+    if schema isa Error then
+        self.notice(schema.msg)
+        return
+    end if
+    self.schema = schema
+    self.list_items(self.schemaList,schema[:100])
+    self.query.set_value("SELECT *")
+    self.execute("SELECT *")
+end function
+
+// Deliberately limited SQL-style projection on the selected table.
+// SQL panel is read-only; record editor handles writes.
+DatabaseGUI.execute = function(raw)
+    if self.table == null then
+        self.notice("Select a table first.")
+        return
+    end if
+    query = raw.trim
+    if len(query) > 0 then
+        if query[len(query)-1:] == ";" then query = query[:len(query)-1].trim
+    end if
+    if not query.upper.starts_with("SELECT ") then
+        self.notice("Supported: SELECT * or SELECT column, column")
+        return
+    end if
+    projection = query[7:].trim
+    columns = []
+    if projection == "*" then
+        columns = self.schema
+    else
+        for token in projection.split(",")
+            column = token.trim
+            if self.schema.indexOf(column) == null then
+                self.notice("Unknown column: " + self.clean(column,40))
+                return
+            end if
+            if columns.indexOf(column) != null then
+                self.notice("Duplicate column: " + self.clean(column,40))
+                return
+            end if
+            columns.push(column)
+        end for
+    end if
+    rows = self.db.fetch_records(self.database,self.table)
+    if rows isa Error then
+        self.notice(rows.msg)
+        return
+    end if
+    if len(self.schema) == 0 then columns = ["Record (legacy)"]
+    self.rows = rows
+    self.ids = rows.indexes
+    self.columns = columns
+    self.page = 0
+    self.columnPage = 0
+    self.selected = -1
+    self.render()
+    self.notice("SELECT completed | " + str(len(self.ids)) + " row(s)")
+end function
+
+DatabaseGUI.build = function
+    self.window = create_window("Spyder | SQL Browser",1050,780)
+    if self.window == null then return "Unable to create database window."
+    if self.window isa string then return self.window
+    root = self.window.add_column("root")
+    root.add_label("title","SPYDER / SQL WORKBENCH")
+    root.add_label("subtitle","Database explorer | Query results | Read/write connection")
+    toolbar = root.add_row("toolbar")
+    reloadButton = toolbar.add_button("reload","Reload from disk")
+    reloadButton.set_color("#A52A32")
+    toolbar.add_button("refresh","Refresh cache view")
+    toolbar.add_button("close","Close")
+    body = root.add_row("body")
+    nav = body.add_column("navigation")
+    nav.add_label("database_title","DATABASES")
+    
+    self.databaseList = nav.add_list("database",self.db.Data.indexes,-1,6)
+
+    nav.add_label("table_title","TABLES")
+    self.tableList = nav.add_list("table",[],-1,6)
+    nav.add_label("schema_title","COLUMNS")
+    self.schemaList = nav.add_list("schema",[],-1,5)
+    editor = body.add_column("editor")
+    self.heading = editor.add_label("heading","Select a table")
+    editor.add_label("query_title","SQL QUERY / Selected table")
+    queryRow = editor.add_row("query_row")
+    self.query = queryRow.add_input("query","")
+    executeButton = queryRow.add_button("execute","Run SELECT")
+    executeButton.set_color("#A52A32")
+    editor.add_label("query_help","SELECT * or SELECT column, column")
+    editor.add_label("results_title","RESULT GRID")
+    grid = editor.add_row("grid")
+    idColumn = grid.add_column("id_column")
+    idColumn.add_label("id_title","Record ID")
+    self.idList = idColumn.add_list("record_id",[],-1,self.pageSize)
+    self.headers = []
+    self.cells = []
+    for slot in range(0,self.columnSize-1)
+        col = grid.add_column("column_" + str(slot))
+        self.headers.push(col.add_label("header_" + str(slot),"--"))
+        self.cells.push(col.add_list("cell_" + str(slot),[],-1,self.pageSize))
+    end for
+    pages = editor.add_row("pages")
+    self.prevPage = pages.add_button("prev_page","Previous rows")
+    self.pageLabel = pages.add_label("page_label","")
+    self.nextPage = pages.add_button("next_page","Next rows")
+    columns = editor.add_row("column_pages")
+    self.prevColumn = columns.add_button("prev_column","Previous columns")
+    self.nextColumn = columns.add_button("next_column","Next columns")
+    self.detail = editor.add_label("detail","")
+    editor.add_label("edit_title","RECORD EDITOR / Named columns")
+    edit = editor.add_row("edit_row")
+    self.editField = edit.add_dropdown("edit_field",["No columns available"],0)
+    self.editType = edit.add_dropdown("edit_type",["String","Integer"],0)
+    self.editValue = edit.add_input("edit_value","")
+    edit.add_button("load_field","Load field")
+    edits = editor.add_row("edit_actions")
+    edits.add_button("update_field","Update field")
+    edits.add_button("stage_field","Stage insert field")
+    edits.add_button("insert_row","Insert record")
+    edits.add_button("clear_draft","Clear draft")
+    self.draftLabel = editor.add_label("draft_label","Insert draft: 0 fields")
+    writes = root.add_row("write_actions")
+    self.confirmDelete = writes.add_checkbox("confirm_delete","Confirm delete selected record",0)
+    writes.add_button("delete_row","Delete record")
+    save = writes.add_button("save_db","Save database")
+    save.set_color("#A52A32")
+    self.status = root.add_label("status","Ready")
+    if self.window.show() != true then
+        self.window.close()
+        return "Unable to show database window."
+    end if
+    self.refresh(true)
+    return true
+end function
+
+DatabaseGUI.run = function
+    if not self.db then return "Database unavailable."
+    result = self.build()
+    if result != true then return result
+    while true
+        event = self.window.wait_event()
+        if event == null then
+            self.window.close()
+            return "Database window unavailable."
+        end if
+        if event.type == "close" then return "Database browser closed."
+        if event.type == "change" then
+            if event.id == "database" then
+                self.select_database(event.values[event.id])
+            else if event.id == "table" then
+                self.select_table(event.values[event.id])
+            else if event.id == "record_id" or event.id.starts_with("cell_") then
+                self.inspect(event.values[event.id])
+            end if
+        else if event.type == "click" then
+            if event.id == "close" then
+                self.window.close()
+                return "Database browser closed."
+            else if ["load_field","update_field","stage_field","insert_row","clear_draft","delete_row","save_db"].indexOf(event.id) != null then
+                self.write_action(event.id,event.values)
+            else if event.id == "reload" then
+                self.refresh(true)
+            else if event.id == "refresh" then
+                self.refresh()
+            else if event.id == "execute" then
+                if event.values.hasIndex("query") then self.execute(event.values["query"])
+            else if event.id == "prev_page" then
+                if self.page > 0 then self.page = self.page - 1
+                self.selected = -1
+                self.render()
+            else if event.id == "next_page" then
+                if (self.page + 1) * self.pageSize < len(self.ids) then self.page = self.page + 1
+                self.selected = -1
+                self.render()
+            else if event.id == "prev_column" then
+                if self.columnPage > 0 then self.columnPage = self.columnPage - 1
+                self.selected = -1
+                self.render()
+            else if event.id == "next_column" then
+                if (self.columnPage + 1) * self.columnSize < len(self.columns) then self.columnPage = self.columnPage + 1
+                self.selected = -1
+                self.render()
+            end if
+        else if event.type == "submit" and event.id == "query" then
+            if event.values.hasIndex("query") then self.execute(event.values["query"])
+        end if
+    end while
+end function
+
+// Writes use DatabaseV2 validation. No direct disk writes or SQL evaluation.
+DatabaseGUI.write_action = function(action,values)
+    if self.database == null then
+        self.notice("Select a database first.")
+        return
+    end if
+    if action == "save_db" then
+        result = self.db.save_database(self.database)
+        if result isa Error then
+            self.notice(result.msg)
+            return
+        end if
+        self.notice("Database saved.")
+        return
+    end if
+    if self.table == null then
+        self.notice("Select a table first.")
+        return
+    end if
+    if action == "clear_draft" then
+        self.draft = {}
+        self.draftLabel.set_text("Insert draft: 0 fields")
+        return
+    end if
+    id = null
+    absolute = self.page * self.pageSize + self.selected
+    if self.selected >= 0 and absolute < len(self.ids) then id = self.ids[absolute]
+    if action == "delete_row" then
+        self.confirmDelete.set_value(0)
+        if id == null or not values.hasIndex("confirm_delete") then
+            self.notice("Select a record and confirm deletion.")
+            return
+        end if
+        if not values["confirm_delete"] then
+            self.notice("Confirm deletion first.")
+            return
+        end if
+        result = self.db.delete_record(self.database,self.table,id)
+        if result != true then
+            self.notice("Delete failed.")
+            return
+        end if
+        self.execute("SELECT *")
+        self.query.set_value("SELECT *")
+        self.notice("Record deleted from cache. Save database to persist.")
+        return
+    end if
+    if len(self.schema) == 0 or len(self.schema) > 100 then
+        self.notice("Editor requires 1-100 named columns.")
+        return
+    end if
+    if action == "insert_row" then
+        for field in self.schema
+            if not self.draft.hasIndex(field) then
+                self.notice("Stage missing field: " + field)
+                return
+            end if
+        end for
+        result = self.db.insert(self.database,self.table,self.draft)
+        if result isa Error then
+            self.notice(result.msg)
+            return
+        end if
+        self.execute("SELECT *")
+        self.query.set_value("SELECT *")
+        self.notice("Record inserted into cache. Save database to persist.")
+        return
+    end if
+    if not values.hasIndex("edit_field") then return
+    index = values["edit_field"]
+    if index < 0 or index >= len(self.schema) then
+        self.notice("Select a column in the record editor.")
+        return
+    end if
+    field = self.schema[index]
+    if action == "load_field" or action == "update_field" then
+        if id == null then
+            self.notice("Select a record first.")
+            return
+        end if
+        row = self.db.fetch_record(self.database,self.table,id)
+        if row isa Error then
+            self.notice(row.msg)
+            return
+        end if
+        if not row[field] isa string and not row[field] isa number then
+            self.notice("This field type is not editable here.")
+            return
+        end if
+        if action == "load_field" then
+            raw = str(row[field])
+            if len(raw) > 256 or raw.indexOf(char(10)) != null or raw.indexOf(char(13)) != null then
+                self.notice("Field exceeds single-line editor limits.")
+                return
+            end if
+            self.editValue.set_value(raw)
+            if row[field] isa number then self.editType.set_value(1) else self.editType.set_value(0)
+            return
+        end if
+    end if
+    if not values.hasIndex("edit_value") or not values.hasIndex("edit_type") then return
+    value = values["edit_value"]
+    if values["edit_type"] == 1 then
+        if not value.is_match("^-?[0-9]+$") then
+            self.notice("Enter a valid integer.")
+            return
+        end if
+        value = val(value)
+    end if
+    if action == "stage_field" then
+        self.draft[field] = value
+        self.draftLabel.set_text("Insert draft: " + str(len(self.draft.indexes)) + " / " + str(len(self.schema)) + " fields")
+        return
+    end if
+    if action == "update_field" then
+        changes = {}
+        changes[field] = value
+        result = self.db.update_record(self.database,self.table,id,changes)
+        if result isa Error then
+            self.notice(result.msg)
+            return
+        end if
+        self.execute("SELECT *")
+        self.query.set_value("SELECT *")
+        self.notice("Record updated in cache. Save database to persist.")
+    end if
+end function
+
+DatabaseGUICmd = {
+    "name":"dbgui",
+    "description":"Launch the Spyder SQL-style database browser GUI.",
+    "short_desc":"DB GUI in sql theme",
+    "usage":"dbgui",
+    "args":[],
+}
+DatabaseGUICmd.__run__ = function(kernel,args)
+    if not Kernel.Database then return Error.New("InvalidObject","Kernel Has no active database","DatabaseGUI")
+    app = DatabaseGUI.Init(Kernel.Database)
+    result = app.run()
+    return result
+end function

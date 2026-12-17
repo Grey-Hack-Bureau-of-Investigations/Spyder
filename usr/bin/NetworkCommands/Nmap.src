@@ -44,6 +44,8 @@ NmapCMD.__run__ = function(session, args)
         pr = len(ports)
     end if
     //title ="<"+ Settings.OUTPUT.title + ">╔══════════════════════════════╗\n"+ "<"+ Settings.OUTPUT.title + ">║ Nmaping network: " + display_ip + "\n"+"<"+ Settings.OUTPUT.title + ">╚══════════════════════════════╝\n"
+    //
+
     title = str("Nmaping network: " + display_ip).boxify(3,"<"+ Settings.OUTPUT.title + ">") +char(10)
 
     output = title + ports

@@ -3,5 +3,7 @@
 .vs/
 /build
 tests/*
-.env
+env.src
 tests/
+env.*
+Archive/*

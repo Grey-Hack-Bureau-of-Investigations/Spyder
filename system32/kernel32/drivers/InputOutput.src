@@ -6,7 +6,11 @@ Sys = {}
         if self.piped then
             Sys.stdout.buffer.push(x)
         end if
-        if not self.piped then return Io.stdout(x) else return x
+        if not self.piped then 
+            return Io.stdout(x)
+        else 
+            return x
+        end if 
     end function
     Sys.stdout.pipe = false
     Sys.stdout.read = function(idx=-1)

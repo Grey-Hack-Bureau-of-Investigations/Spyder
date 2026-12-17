@@ -1,2 +1,212 @@
+// @ignore-file unresolved-reference
 // Secure system permissions and set all ownerships and groups to root  
 
+LockDownCMD = {
+    "name": "lockdown",
+    "alias":"lock",
+    "description": "Secure system permissions and set all ownerships and groups to root",
+    "short_desc": "Secure system permissions", 
+    "usage": "lockdown",
+    "args": [
+        Kwarg.New("backup","bool","b").Info("Backup current permissions before locking down the system.").Default(false),
+        Kwarg.New("exclude","path|list","e").Info("Exclude specific files or directories from the lockdown process.").Default(""),
+        Kwarg.New("verbose","bool","v").Info("Enable verbose output for detailed information during the lockdown process.").Default(false),
+    ]    
+}
+
+LockDownCMD.__run__ = function(session,args)
+    bk=args.backup
+    ex=args.exclude
+    v=args.verbose
+    session.disk.update
+    vstate = logger.stdbg
+
+    if v then logger.stdbg = true  
+
+    if ex != "" then 
+        if ex.indexOf(",") != null then 
+            paths = ex.split(",")
+            ex = "^(" + paths.join("|") + ")(/.*)?$"
+        else 
+            ex = ex.escape 
+        end if
+    end if
+    backup={}
+    chmap = {
+                "rwx":7,
+                "rw-":6,
+                "r-x":5,
+                "r--":4,
+                "-wx":3,
+                "-w-":2,
+                "--x":1,
+                "---":0
+                }
+    if bk or ex then
+        m = len(session.disk._indexes)
+        i = 0 
+        for plant in session.disk._indexes
+            file = plant.value
+            current = file.permissions
+            cu = {"u":current[1:4],"g":current[4:7],"o":current[7:10]}
+            p = [chmap[cu.u], chmap[cu.g], chmap[cu.o]].join("")
+            backup[plant.key] = {
+                "permissions": p,
+                "owner": file.owner,
+                "group": file.group,
+                "path": file.path
+            }
+            if ex != "" and is_match(file.path,ex) then 
+                continue
+            else if file.name == "sudo" or file.name == "Terminal.exe" then 
+                continue
+            else
+                e = file.chmod("000",false)
+                o = file.set_owner("root")
+                g = file.set_group("root")
+
+                if e isa Error then 
+                    logger.error("Failed to change permissions for " + file.path + ": " + e.message)
+                end if 
+                if o isa Error then 
+                    logger.error("Failed to change owner for " + file.path + ": " + o.message)
+                end if
+
+                if g isa Error then 
+                    logger.error("Failed to change group for " + file.path + ": " + g.message)
+                else if v and not bk then 
+                    logger.debug("Locked down " + file.path, "Lockdown")
+                else if v or bk then 
+                    i = i + 1
+                    if not floor(i/m)*100 % 7 then
+                        ver = "Locked down " + file.path + "\n"
+                        if not v then ver = ""
+                        print(ver+"Locking down system: "+Interface.progress_bar1(i,m), 1)
+                    end if
+                    
+                end if          
+            end if
+        end for
+        print(Io.buffer.join("\n"),1)
+    else 
+        if session.disk._indexes.hasIndex("/") then 
+            root_file = session.disk._indexes["/"]
+            e = root_file.chmod("000",false)
+            o = root_file.set_owner("root")
+            g = root_file.set_group("root")
+            if e isa Error then 
+                logger.error("Failed to change permissions for " + root_file.path + ": " + e.message)
+            end if 
+            if o isa Error then 
+                logger.error("Failed to change owner for " + root_file.path + ": " + o.message)
+            end if
+            if g isa Error then 
+                logger.error("Failed to change group for " + root_file.path + ": " + g.message)
+            else if v then 
+                logger.debug("Locked down " + root_file.path, "Lockdown")
+            end if
+        else 
+            logger.error("Root directory not found in disk indexes.", "Lockdown")
+        end if
+        protected_files = ["sudo","Terminal.exe"]
+        for file_path in protected_files 
+            f = session.disk.find_file(file_path, 1,null,1)
+            if f isa Error then continue 
+            if f isa list then 
+                for x in f 
+                    x.chmod("ugo=rx",false)
+                    x.set_owner("root")
+                    x.set_group("root")
+                end for     
+            else 
+                f.chmod("ugo=rx",false)
+                f.set_owner("root")
+                f.set_group("root")
+            end if
+        end for
+    end if 
+    if not session.hasIndex("CommandData") then 
+        session["CommandData"] = {
+            "LockDownBackup": backup
+        }
+    else
+        session["CommandData"]["LockDownBackup"] = backup
+    end if
+    
+    if v then logger.stdbg = vstate
+
+    session.disk.update
+    
+    return {
+        "output": "System lockdown completed successfully.",
+        "data":session,
+        "update":true,
+        "status":true // success < we will need to update the rest of the commands to use status because a fail isnt an error. so we need to clearify that a fail means the command executed but there were no successful results. an error means the command failed to finish executing and needs to be fixed.
+    }
+end function
+
+UnlockCMD = {
+    "name": "unlock",
+    "alias":"ulk",
+    "description": "Restore system permissions and ownerships to their original state",
+    "short_desc": "Restore system permissions", 
+    "usage": "unlock",
+    "args": [
+        Kwarg.New("backup","bool","b").Info("Restore from backup if available.").Default(false),
+        Kwarg.New("verbose","bool","v").Info("Enable verbose output for detailed information during the unlock process.").Default(false),
+    ]   
+}
+UnlockCMD.__run__ = function(session,args)
+    bk=args.backup
+    v=args.verbose
+    session.disk.update
+    if bk and session.hasIndex("CommandData") and session["CommandData"].hasIndex("LockDownBackup") then 
+        restore = session["CommandData"]["LockDownBackup"]
+        recursive = false 
+    else 
+        restore = {
+            "/":{"path":"/","permissions":"555","owner":"root","group":"root"},
+            "/etc":{"path":"/etc","permissions":"555","owner":"root","group":"root"},
+            "/bin":{"path":"/bin","permissions":"555","owner":"root","group":"root"},
+            "/usr":{"path":"/usr","permissions":"555","owner":"root","group":"  root"},
+            "/usr/bin":{"path":"/usr/bin","permissions":"555","owner":"root","group":"root"},
+            "/sys":{"path":"/sys","permissions":"555","owner":"root","group":"root"},
+            "/home":{"path":"/home","permissions":"755","owner":"root","group":"root"}
+        }
+        recursive = true
+    end if
+    m = len(session.disk._indexes)
+    i = 0 
+    for file in restore 
+        i = i + 1
+        if not floor(i/m)*100 % 7 then 
+            print("Unlocking system: "+Interface.progress_bar1(i,m),1)
+        end if
+        if session.disk._indexes.hasIndex(file.key) then
+            f = session.disk._indexes[file.key]
+            a = f.chmod(file.value.permissions,recursive)
+            b = f.set_owner(file.value.owner)
+            c = f.set_group(file.value.group)
+            v = (a isa Error) + (b isa Error) + (c isa Error) // 1 + 1 + 1 or 0 + 0 + 0
+
+            if not v then 
+                logger.debug("Restored " + file.key + " to permissions: " + file.value.permissions + ", owner: " + file.value.owner + ", group: " + file.value.group, "Unlock")
+            else 
+                if a isa Error then logger.error("Failed to restore permissions for " + file.key + ": " + a.message)
+                if b isa Error then logger.error("Failed to restore owner for " + file.key + ": " + b.message) 
+                if c isa Error then logger.error("Failed to restore group for " + file.key + ": " + c.message)
+            end if
+        else 
+            logger.error("File not found in disk indexes: " + file.key)
+        end if
+    end for
+    session.disk.update
+    print(Io.buffer.join("\n"),1)
+
+    return {
+        "output": "System unlocked.",
+        "data":session,
+        "update":true,
+        "status":true // success < we will need to update the rest of the commands to use status because a fail isnt an error. so we need to clearify that a fail means the command executed but there were no successful results. an error means the command failed to finish executing and needs to be fixed.
+    }
+end function

@@ -443,6 +443,9 @@ Argparse.check_arg = function(arg_def, data)
         return self.cast_value(arg_def.default, arg_def.type)
     end if
     if arg_def.enum != null then
+        data = self.cast_value(data, arg_def.type)
+        if data isa Error then return data
+        
         r = self.check_enum(data, arg_def.enum)
         if r isa Error then return r
     end if
@@ -463,7 +466,8 @@ Argparse.check_enum = function(value, enum)
         if enum.hasIndex(value) then return true
         choices = enum.indexes
     end if
-    return Error.New("InvalidArgument","'<u>"+value+"' is not a valid option. Valid options: "+choices.join(", "),"Argparse.check_enum")
+    return Error.New("InvalidArgument","'<u>"+value+"': ("+typeof(value)+") is not a valid option. Valid options: "+choices.join(", "),"Argparse.check_enum")
+
 end function
 
 // Validate all parsed tokens against a command's Args list.

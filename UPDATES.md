@@ -120,3 +120,19 @@ WARNING: Failing to configure the settings properly might cause a crash so try t
 - `sql Credentials Mail -r` - Reload a database and display a specific table.
 
 </details>
+
+<details>
+<summary>Update 0.3.3</summary>
+
+- Improvements to SQL TUI
+- Fixed bug in AES making standerds not change able 
+- Added the lockdown (lock) command to secure system-wide file permissions and ownership.
+- Added optional permission and ownership backups, path exclusions, and verbose output to the lockdown command.
+- Added the unlock (ulk) command to unlock system permissions, with optional restoration from a previous lockdown backup.
+- Removed the obsolete Database V1 driver source.
+- Fixed a bug in the aes command that prevented users from selecting alternative encryption standards.
+- Fixed numeric enumeration validation in Argparse by converting arguments to their declared types before validating available options.
+- Fixed AES supported-size validation incorrectly rejecting valid encryption standards.
+Improved argument validation errors to include the supplied value, its data type, and available options.
+- Improved chmod documentation to explain Linux-style numeric and symbolic permissions.
+</details>

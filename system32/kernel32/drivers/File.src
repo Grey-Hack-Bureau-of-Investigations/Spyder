@@ -265,7 +265,15 @@ File = {}
     //perm : ex 000 = ---------- for all users
     File.chmod = function(perm,recursive=false)
         
-        chmap = {"rwx":7,"rw-":6,"r-x":5,"r--":4,"-wx":3,"-w-":2,"--x":1,"---":0}
+        chmap = {
+            "rwx":7,
+            "rw-":6,
+            "r-x":5,
+            "r--":4,
+            "-wx":3,
+            "-w-":2,
+            "--x":1,
+            "---":0}
         chlist = ["---","--x","-w-","-wx","r--","r-x","rw-","rwx"]
         targets = "ugo"
         perms= "rwx"
@@ -273,7 +281,6 @@ File = {}
         operations = []
         intial_perms = "" + self.permissions
         current = self.permissions
-
         cu = {"u":current[1:4],"g":current[4:7],"o":current[7:10]}
         // Invalid formats error 
         if perm.to_int isa number and len(perm) <= 3 then

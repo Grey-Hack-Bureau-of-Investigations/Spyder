@@ -2,6 +2,9 @@ logger.debug("loading utility commands...", "UtilityCommands")
 #include "Whois.src"
 #include "Hackshop.src"
 #include "AES.src"
+#include "Lockdown.src"
 CommandLoader.ImportCommand(WhoisCMD,"Utility")
 CommandLoader.ImportCommand(Find_Hackshop_CMD,"Utility")
 CommandLoader.ImportCommand(AesCMD,"Utility")
+CommandLoader.ImportCommand(LockDownCMD,"Utility")
+CommandLoader.ImportCommand(UnlockCMD,"Utility")

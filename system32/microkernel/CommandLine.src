@@ -121,6 +121,7 @@ Interface.Loop = function(session=null)
         command_line = self.command_line(session)
         
         input = user_input(command_line,0,0,true)
+        Io.buffer.push(command_line + input)
         if input == null then continue
         Sys.stdout.write(" ")
         // we utilize this because sometimes i forget..
@@ -146,9 +147,11 @@ Interface.Loop = function(session=null)
             if res.output == null then res.output = ""
             if res.output.hasIndex(char(10)) then res.output = res.output.replace(char(10), "\n<"+Settings.OUTPUT.output+">")
             Sys.stdout.write("<"+Settings.OUTPUT.output+">" + res.output.strip())
+            Io.buffer.push(char(10))
             continue 
         else
-            print(self.unkown_command_message.replace("{CMD}", input))
+            Io.sterr(self.unkown_command_message.replace("{CMD}", input))
+            Io.buffer.push(char(10))
             continue
         end if
     end while
@@ -212,3 +215,13 @@ Interface.choice_prompt = function(prompt, choices)
         end if
     end while
 end function
+
+Interface.progress_bar1 = function(percent,max=100,fillChar="<color=#007a10>/", emptyChar=" ")
+        if percent < 0 then percent = 0
+        if percent > max then percent = max
+        length = 100
+        filled = floor(length * percent / max)
+        empty = length - filled
+        percent = str(percent / max * 100)[0:4]
+        return "<cspace=-0.45em><mark=#00ff00f9>" + fillChar * filled +"</mark><mark=#022207>"+ emptyChar * empty + "</mark></cspace> (" + percent + "%)"
+    end function

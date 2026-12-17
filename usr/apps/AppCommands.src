@@ -1,4 +1,5 @@
+import_code("Mesh.src")
+// import _ code("DatabaseGUI.src")
 logger.debug("Loading App Commands", "AppCommands")
-#include "Mesh.src"
-
 CommandLoader.ImportCommand(MeshCMD,"APP")
+// CommandLoader.ImportCommand(DatabaseGUICmd,"APP")

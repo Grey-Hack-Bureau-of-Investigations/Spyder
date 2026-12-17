@@ -25,7 +25,6 @@ Database.control_codes = [
     Database.string_code
 ]
 
-
 Database._init = false 
 Database.shell =null
 Database.computer = null
@@ -300,17 +299,7 @@ Database.update_record = function(db, table, id, changes)
     self.Data[db][table][id] = row
     return true
 end function
-/*
-result = Database.update_where(
-    "Credentials",
-    "Cracked",
-    {"user": "my email"},
-    {"password": "newpassword"}
-)
-if result isa Error then return result
-print("Updated " + result + " record(s)")
-Database.save_database("Credentials")
-*/
+
 Database.update_where = function(db, table, conditions, changes)
     records = self.find(db, table, conditions)
     if records isa Error then return records
@@ -977,13 +966,22 @@ Database.display_value = function(value, max_width=40)
 end function
 
 Database.display_line = function(cells, widths)
-    out = "|"
+    out = "║"
     i = 0
     for cell in cells
-        out = out + " " + cell + self.display_repeat(" ", widths[i]-len(cell)) + " |"
+        out = out + " " + cell + self.display_repeat(" ", widths[i]-len(cell)) + " ║"
         i = i + 1
     end for
     return out
+end function
+
+// Build a border with exactly one junction between adjacent columns.
+Database.display_border = function(widths, left, junction, right)
+    segments = []
+    for width in widths
+        segments.push(self.display_repeat("═", width + 2))
+    end for
+    return left + segments.join(junction) + right
 end function
 
 // Return a printable table without printing it. limit=0 means unlimited.
@@ -1021,15 +1019,16 @@ Database.format_table = function(db, table, columns=null, show_id=false, max_wid
         end for
         lines.push(cells)
     end for
-    border = "+"
-    for width in widths
-        border = border + self.display_repeat("-", width+2) + "+"
-    end for
-    out = ["Table: " + self.display_value(table, 120), border, self.display_line(headers, widths), border]
+
+    top_border = self.display_border(widths, "╔", "╦", "╗")
+    mid_border = self.display_border(widths, "╠", "╬", "╣")
+    bottom_border = self.display_border(widths, "╚", "╩", "╝")
+    out = ["Table: " + self.display_value(table, 120), top_border, self.display_line(headers, widths), mid_border]
+
     for cells in lines
         out.push(self.display_line(cells, widths))
     end for
-    out.push(border)
+    out.push(bottom_border)
     out.push(str(len(lines)) + " of " + str(len(rows.indexes)) + " record(s)")
     return out.join(char(10))
 end function
